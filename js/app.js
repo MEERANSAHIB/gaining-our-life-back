@@ -70,8 +70,25 @@ let db = null;
 let auth = null;
 let unsubscribeTimer = null;
 let unsubscribeLaps = null;
+let activeListenerUid = null;
 let cloudInitPromise = null;
 let cloudInitError = null;
+
+function createIdleTimer() {
+  return {
+    isRunning: false,
+    currentLapStartTime: null,
+    accumulatedMs: 0,
+    streakInitialStartTime: null
+  };
+}
+
+function resetLocalSessionData() {
+  state.timer = createIdleTimer();
+  state.laps = [];
+  state.urgesDefeated = 0;
+  window.DetoxStorage.clearLocalState();
+}
 
 function queryElements() {
   el = {
@@ -563,6 +580,7 @@ function toggleStopwatch() {
   }
   state.timer.currentLapStartTime = now;
   state.timer.isRunning = true;
+  if (!state.user) window.DetoxStorage.setOwnerUid('local-started');
   triggerHaptic('start');
   showToast("Lap started. The timer is running.");
   saveTimerStateToCloud();
@@ -595,19 +613,10 @@ function handleResetClick() {
     accumulatedMs: 0,
     streakInitialStartTime: now
   };
+  if (!state.user) window.DetoxStorage.setOwnerUid('local-started');
   if (el.backdateDrawer) el.backdateDrawer.classList.add('hidden');
   saveTimerStateToCloud();
   showToast("Lap discarded. Fresh lap started at 00:00:00.");
-}
-
-function startStopwatchIfFirstVisit() {
-  if (!state.timer.isRunning && state.timer.accumulatedMs === 0) {
-    const now = Date.now();
-    state.timer.isRunning = true;
-    state.timer.currentLapStartTime = now;
-    state.timer.streakInitialStartTime = now;
-    window.DetoxStorage.saveTimer(state.timer);
-  }
 }
 
 // -------------------------------------------------------------------------
@@ -986,9 +995,11 @@ function showPermissionDeniedBanner() {
 
 function setupFirestoreListeners() {
   if (!state.user || !db) return;
+  if (activeListenerUid === state.userId && unsubscribeTimer && unsubscribeLaps) return;
 
   if (typeof unsubscribeTimer === 'function') unsubscribeTimer();
   if (typeof unsubscribeLaps === 'function') unsubscribeLaps();
+  activeListenerUid = state.userId;
 
   const timerDocRef = doc(db, 'artifacts', state.appId, 'users', state.userId, 'detox_state', 'active_timer');
   unsubscribeTimer = onSnapshot(
@@ -1001,7 +1012,7 @@ function setupFirestoreListeners() {
           isRunning: Boolean(data.isRunning),
           currentLapStartTime: data.currentLapStartTime || null,
           accumulatedMs: Number(data.accumulatedMs || 0),
-          streakInitialStartTime: data.streakInitialStartTime || data.currentLapStartTime || Date.now()
+          streakInitialStartTime: data.streakInitialStartTime || data.currentLapStartTime || null
         };
         if (data.urgesDefeated !== undefined) {
           state.urgesDefeated = Math.max(state.urgesDefeated, Number(data.urgesDefeated || 0));
@@ -1009,16 +1020,7 @@ function setupFirestoreListeners() {
         }
         window.DetoxStorage.saveTimer(state.timer);
       } else {
-        const hasExisting = state.timer.isRunning || state.timer.accumulatedMs > 0;
-        if (!hasExisting) {
-          const now = Date.now();
-          state.timer = {
-            isRunning: true,
-            currentLapStartTime: now,
-            accumulatedMs: 0,
-            streakInitialStartTime: now
-          };
-        }
+        // New cloud account: never auto-start the timer; preserve current state (idle by default).
         saveTimerStateToCloud();
       }
       renderStopwatchUI();
@@ -1061,6 +1063,43 @@ function setupFirestoreListeners() {
       }
     }
   );
+}
+
+function applyLocalAuthState() {
+  state.user = null;
+  state.userId = "local";
+  state.isCloudConnected = false;
+  activeListenerUid = null;
+  if (el.footerUserId) el.footerUserId.textContent = "Local Storage Mode";
+  updateAuthUI(null);
+  updateCloudBadge('offline', 'This device only');
+}
+
+function applySignedInUser(user, showGreeting = false) {
+  if (!user || user.isAnonymous) return;
+
+  // Clear local cache from any previous Google account so its timer/laps never
+  // leak or auto-start on the newly signed-in account. If the cache wasn't
+  // explicitly started locally in this build ('local-started'), ensure the timer
+  // doesn't auto-start from legacy localStorage data either.
+  const cachedOwner = window.DetoxStorage.getOwnerUid();
+  if (cachedOwner && cachedOwner !== user.uid && cachedOwner !== 'local-started') {
+    resetLocalSessionData();
+  } else if (cachedOwner !== 'local-started' && cachedOwner !== user.uid) {
+    state.timer = createIdleTimer();
+  }
+
+  state.user = user;
+  state.userId = user.uid;
+  state.isCloudConnected = true;
+  if (el.footerUserId) el.footerUserId.textContent = state.userId;
+  updateAuthUI(user);
+  updateCloudBadge('online', 'Synced');
+  window.DetoxStorage.setOwnerUid(user.uid);
+  if (showGreeting) {
+    showToast(`Signed in as ${user.displayName || user.email}`);
+  }
+  setupFirestoreListeners();
 }
 
 async function executeGoogleRedirect(provider) {
@@ -1125,14 +1164,7 @@ async function handleGoogleSignIn(forceRedirect = false) {
     const resultUser = signInResult.user;
 
     if (resultUser) {
-      state.user = resultUser;
-      state.userId = resultUser.uid;
-      state.isCloudConnected = true;
-      if (el.footerUserId) el.footerUserId.textContent = state.userId;
-      updateAuthUI(resultUser);
-      updateCloudBadge('online', 'Synced');
-      showToast(`Signed in as ${resultUser.displayName || resultUser.email}`);
-      setupFirestoreListeners();
+      applySignedInUser(resultUser, true);
     }
   } catch (err) {
     console.warn("Popup sign-in note:", err);
@@ -1142,14 +1174,7 @@ async function handleGoogleSignIn(forceRedirect = false) {
       if (credential) {
         try {
           const credRes = await signInWithCredential(auth, credential);
-          state.user = credRes.user;
-          state.userId = credRes.user.uid;
-          state.isCloudConnected = true;
-          if (el.footerUserId) el.footerUserId.textContent = state.userId;
-          updateAuthUI(credRes.user);
-          updateCloudBadge('online', 'Synced');
-          showToast(`Signed in as ${credRes.user.displayName || credRes.user.email}`);
-          setupFirestoreListeners();
+          applySignedInUser(credRes.user, true);
           return;
         } catch (credErr) {
           console.error("Sign-in with credential error:", credErr);
@@ -1201,12 +1226,9 @@ async function handleGoogleSignOut() {
       unsubscribeLaps = null;
     }
     await signOut(auth);
-    state.user = null;
-    state.userId = "local";
-    state.isCloudConnected = false;
-    updateAuthUI(null);
-    if (el.footerUserId) el.footerUserId.textContent = "Local Storage Mode";
-    updateCloudBadge('offline', 'This device only');
+    resetLocalSessionData();
+    applyLocalAuthState();
+    renderAll();
     showToast("Signed out of Google account.");
   } catch (err) {
     console.error("Sign-out error:", err);
@@ -1249,14 +1271,7 @@ async function initCloudSync() {
     try {
       const redirectResult = await getRedirectResult(auth);
       if (redirectResult && redirectResult.user && !redirectResult.user.isAnonymous) {
-        state.user = redirectResult.user;
-        state.userId = redirectResult.user.uid;
-        state.isCloudConnected = true;
-        if (el.footerUserId) el.footerUserId.textContent = state.userId;
-        updateAuthUI(redirectResult.user);
-        updateCloudBadge('online', 'Synced');
-        showToast(`Signed in as ${redirectResult.user.displayName || redirectResult.user.email}`);
-        setupFirestoreListeners();
+        applySignedInUser(redirectResult.user, true);
       }
     } catch (redirectErr) {
       console.warn("Redirect check note:", redirectErr);
@@ -1265,14 +1280,7 @@ async function initCloudSync() {
         if (credential) {
           try {
             const credRes = await signInWithCredential(auth, credential);
-            state.user = credRes.user;
-            state.userId = credRes.user.uid;
-            state.isCloudConnected = true;
-            if (el.footerUserId) el.footerUserId.textContent = state.userId;
-            updateAuthUI(credRes.user);
-            updateCloudBadge('online', 'Synced');
-            showToast(`Signed in as ${credRes.user.displayName || credRes.user.email}`);
-            setupFirestoreListeners();
+            applySignedInUser(credRes.user, true);
           } catch (credErr) {
             console.error("Sign-in with credential error:", credErr);
           }
@@ -1288,38 +1296,16 @@ async function initCloudSync() {
 
     onAuthStateChanged(auth, (user) => {
       if (user && !user.isAnonymous) {
-        state.user = user;
-        state.userId = user.uid;
-        state.isCloudConnected = true;
-        if (el.footerUserId) el.footerUserId.textContent = state.userId;
-        updateAuthUI(user);
-        updateCloudBadge('online', 'Synced');
-        setupFirestoreListeners();
+        applySignedInUser(user);
       } else {
-        state.user = null;
-        state.userId = "local";
-        state.isCloudConnected = false;
-        if (el.footerUserId) el.footerUserId.textContent = "Local Storage Mode";
-        updateAuthUI(null);
-        updateCloudBadge('offline', 'This device only');
+        applyLocalAuthState();
       }
     });
 
     if (auth.currentUser && !auth.currentUser.isAnonymous) {
-      state.user = auth.currentUser;
-      state.userId = auth.currentUser.uid;
-      state.isCloudConnected = true;
-      if (el.footerUserId) el.footerUserId.textContent = state.userId;
-      updateAuthUI(auth.currentUser);
-      updateCloudBadge('online', 'Synced');
-      setupFirestoreListeners();
+      applySignedInUser(auth.currentUser);
     } else {
-      state.user = null;
-      state.userId = "local";
-      state.isCloudConnected = false;
-      if (el.footerUserId) el.footerUserId.textContent = "Local Storage Mode";
-      updateAuthUI(null);
-      updateCloudBadge('offline', 'This device only');
+      applyLocalAuthState();
     }
   } catch (err) {
     console.warn("Firebase init note:", err);
@@ -1331,12 +1317,7 @@ async function initCloudSync() {
       }
       el.cloudDiagnosticBanner.classList.remove('hidden');
     }
-    state.user = null;
-    state.userId = "local";
-    state.isCloudConnected = false;
-    if (el.footerUserId) el.footerUserId.textContent = "Local Storage Mode";
-    updateCloudBadge('offline', 'This device only');
-    startStopwatchIfFirstVisit();
+    applyLocalAuthState();
     renderAll();
   }
 }
@@ -1491,6 +1472,7 @@ function bindEvents() {
         accumulatedMs: 0,
         streakInitialStartTime: chosenMs
       };
+      if (!state.user) window.DetoxStorage.setOwnerUid('local-started');
       el.backdateDrawer.classList.add('hidden');
       saveTimerStateToCloud();
       showToast("Start time updated");
@@ -1801,7 +1783,7 @@ window.addEventListener('DOMContentLoaded', () => {
       streakInitialStartTime: cached.timer.streakInitialStartTime || null
     };
   } else {
-    startStopwatchIfFirstVisit();
+    state.timer = createIdleTimer();
   }
   if (cached.laps && cached.laps.length > 0) state.laps = cached.laps;
   state.urgesDefeated = cached.urgesDefeated || 0;

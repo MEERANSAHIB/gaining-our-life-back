@@ -83,6 +83,36 @@ window.DetoxStorage = {
     }
   },
 
+  getOwnerUid() {
+    try {
+      return localStorage.getItem(window.DetoxConstants.LOCAL_STORAGE_KEYS.OWNER_UID) || null;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  setOwnerUid(uid) {
+    try {
+      const key = window.DetoxConstants.LOCAL_STORAGE_KEYS.OWNER_UID;
+      if (uid) localStorage.setItem(key, uid);
+      else localStorage.removeItem(key);
+    } catch (e) {
+      console.warn("Error saving owner uid:", e);
+    }
+  },
+
+  clearLocalState() {
+    try {
+      const keys = window.DetoxConstants.LOCAL_STORAGE_KEYS;
+      localStorage.removeItem(keys.TIMER);
+      localStorage.removeItem(keys.LAPS);
+      localStorage.removeItem(keys.STATS);
+      localStorage.removeItem(keys.OWNER_UID);
+    } catch (e) {
+      console.warn("Error clearing localStorage:", e);
+    }
+  },
+
   exportCSV(laps) {
     if (!laps || laps.length === 0) return false;
 
