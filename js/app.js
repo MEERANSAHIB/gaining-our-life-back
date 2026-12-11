@@ -983,11 +983,24 @@ async function deleteLapFromCloud(lapId) {
   }
 }
 
+const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('detox_sync_v1') : null;
+if (syncChannel) {
+  syncChannel.onmessage = (event) => {
+    const msg = event && event.data;
+    if (msg && msg.type === 'reset' && (!msg.uid || msg.uid === state.userId)) {
+      resetLocalSessionData();
+      if (msg.uid) window.DetoxStorage.setOwnerUid(msg.uid);
+      renderAll();
+    }
+  };
+}
+
 async function resetAllAccountData() {
   const signedInUid = state.user ? state.userId : null;
   // Clear local memory + storage before deleting cloud docs so onSnapshot cannot re-upload old laps.
   resetLocalSessionData();
   if (signedInUid) window.DetoxStorage.setOwnerUid(signedInUid);
+  if (syncChannel) syncChannel.postMessage({ type: 'reset', uid: signedInUid });
   renderAll();
 
   if (!signedInUid || !db) {
@@ -1055,7 +1068,7 @@ function setupFirestoreListeners() {
           streakInitialStartTime: data.streakInitialStartTime || data.currentLapStartTime || null
         };
         if (data.urgesDefeated !== undefined) {
-          state.urgesDefeated = Math.max(state.urgesDefeated, Number(data.urgesDefeated || 0));
+          state.urgesDefeated = Number(data.urgesDefeated || 0);
           window.DetoxStorage.saveStats(state.urgesDefeated);
         }
         window.DetoxStorage.saveTimer(state.timer);
@@ -1074,6 +1087,7 @@ function setupFirestoreListeners() {
   );
 
   const lapsColRef = collection(db, 'artifacts', state.appId, 'users', state.userId, 'detox_laps');
+  let hasMergedInitialLocalLaps = false;
   unsubscribeLaps = onSnapshot(
     lapsColRef,
     (querySnapshot) => {
@@ -1082,12 +1096,19 @@ function setupFirestoreListeners() {
         loadedLaps.push({ id: docItem.id, ...docItem.data() });
       });
 
-      // Sync any local laps that are not yet in the cloud database
-      for (const localLap of state.laps) {
-        if (!loadedLaps.some(cl => cl.relapsedAtMs === localLap.relapsedAtMs)) {
-          const { id, ...lapData } = localLap;
-          addDoc(lapsColRef, lapData).catch(e => console.error("Sync error:", e));
-          loadedLaps.push(localLap);
+      // Only merge unsynced offline laps (id starting with 'local-') once on initial connect.
+      // Never re-upload cloud-backed laps that were deleted from another tab or reset.
+      if (!hasMergedInitialLocalLaps) {
+        hasMergedInitialLocalLaps = true;
+        for (const localLap of state.laps) {
+          if (
+            String(localLap.id || '').startsWith('local-') &&
+            !loadedLaps.some(cl => cl.relapsedAtMs === localLap.relapsedAtMs)
+          ) {
+            const { id, ...lapData } = localLap;
+            addDoc(lapsColRef, lapData).catch(e => console.error("Sync error:", e));
+            loadedLaps.push(localLap);
+          }
         }
       }
 
