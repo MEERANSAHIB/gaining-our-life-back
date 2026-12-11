@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lifeback-detox-cache-v15';
+const CACHE_NAME = 'lifeback-detox-cache-v16';
 const STATIC_ASSETS = [
   './',
   './index.html',

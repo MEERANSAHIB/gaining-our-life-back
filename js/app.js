@@ -10,7 +10,7 @@ let initializeApp,
   getAuth, signInWithCredential, onAuthStateChanged,
   GoogleAuthProvider, signInWithPopup, signInWithRedirect,
   getRedirectResult, signOut, setPersistence, browserLocalPersistence,
-  getFirestore, doc, addDoc, setDoc, deleteDoc, onSnapshot, collection;
+  getFirestore, doc, addDoc, setDoc, deleteDoc, getDocs, onSnapshot, collection;
 
 async function loadFirebase() {
   const base = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}`;
@@ -25,7 +25,7 @@ async function loadFirebase() {
     GoogleAuthProvider, signInWithPopup, signInWithRedirect,
     getRedirectResult, signOut, setPersistence, browserLocalPersistence
   } = authMod);
-  ({ getFirestore, doc, addDoc, setDoc, deleteDoc, onSnapshot, collection } = fsMod);
+  ({ getFirestore, doc, addDoc, setDoc, deleteDoc, getDocs, onSnapshot, collection } = fsMod);
 }
 
 // Application State
@@ -241,6 +241,7 @@ function queryElements() {
     copyMarkdownReportBtn: document.getElementById('copyMarkdownReportBtn'),
     triggerImportJsonBtn: document.getElementById('triggerImportJsonBtn'),
     importJsonFileInput: document.getElementById('importJsonFileInput'),
+    resetAllDataBtn: document.getElementById('resetAllDataBtn'),
 
     // Toast
     toastBanner: document.getElementById('toastBanner'),
@@ -982,6 +983,45 @@ async function deleteLapFromCloud(lapId) {
   }
 }
 
+async function resetAllAccountData() {
+  const signedInUid = state.user ? state.userId : null;
+  // Clear local memory + storage before deleting cloud docs so onSnapshot cannot re-upload old laps.
+  resetLocalSessionData();
+  if (signedInUid) window.DetoxStorage.setOwnerUid(signedInUid);
+  renderAll();
+
+  if (!signedInUid || !db) {
+    if (el.backupModal) el.backupModal.classList.add('hidden');
+    showToast("All local data reset to a clean slate.");
+    return;
+  }
+
+  try {
+    updateCloudBadge('syncing', 'Resetting account...');
+    const lapsColRef = collection(db, 'artifacts', state.appId, 'users', signedInUid, 'detox_laps');
+    const timerDocRef = doc(db, 'artifacts', state.appId, 'users', signedInUid, 'detox_state', 'active_timer');
+    const snap = await getDocs(lapsColRef);
+    await Promise.all([
+      ...snap.docs.map(d => deleteDoc(d.ref)),
+      setDoc(timerDocRef, {
+        isRunning: false,
+        currentLapStartTime: null,
+        accumulatedMs: 0,
+        streakInitialStartTime: null,
+        urgesDefeated: 0,
+        updatedAt: Date.now()
+      })
+    ]);
+    updateCloudBadge('online', 'Synced');
+    if (el.backupModal) el.backupModal.classList.add('hidden');
+    showToast("All cloud and local data reset.");
+  } catch (err) {
+    console.error("Failed to reset account data:", err);
+    updateCloudBadge('offline', 'Reset partially failed');
+    showToast("Could not erase cloud data. Check connection or permissions.");
+  }
+}
+
 function showPermissionDeniedBanner() {
   updateCloudBadge('offline', 'Rules Setup Needed');
   if (el.cloudDiagnosticBanner) {
@@ -1627,6 +1667,28 @@ function bindEvents() {
       if (e.target.files && e.target.files[0]) {
         handleJsonFileImport(e.target.files[0]);
       }
+    });
+  }
+
+  if (el.resetAllDataBtn) {
+    let resetAllConfirmPending = false;
+    const clearConfirm = () => {
+      resetAllConfirmPending = false;
+      el.resetAllDataBtn.textContent = "Reset all data";
+      clearTimeout(window.__resetAllConfirmTimeout);
+    };
+    el.resetAllDataBtn.addEventListener('click', async () => {
+      if (!resetAllConfirmPending) {
+        resetAllConfirmPending = true;
+        triggerHaptic('tap');
+        el.resetAllDataBtn.textContent = "Tap again to erase everything";
+        clearTimeout(window.__resetAllConfirmTimeout);
+        window.__resetAllConfirmTimeout = setTimeout(clearConfirm, 4000);
+        return;
+      }
+      clearConfirm();
+      triggerHaptic('relapse');
+      await resetAllAccountData();
     });
   }
 
