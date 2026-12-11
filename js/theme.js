@@ -47,6 +47,13 @@
 
     var labelEls = document.querySelectorAll('[data-theme-label]');
     for (var i = 0; i < labelEls.length; i++) labelEls[i].textContent = LABELS[mode];
+
+    var toggleEls = document.querySelectorAll('[data-theme-toggle]');
+    for (var j = 0; j < toggleEls.length; j++) {
+      if (toggleEls[j].id === 'themeToggleBtn') {
+        toggleEls[j].setAttribute('title', 'Theme: ' + LABELS[mode] + ' (tap to change)');
+      }
+    }
   }
 
   function cycle() {

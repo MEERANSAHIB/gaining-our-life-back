@@ -41,10 +41,10 @@
 
       <div class="flex items-center gap-2">
         <!-- Cloud sync state (desktop) -->
-        <button id="cloudStatusBadge" type="button" class="hidden md:inline-flex items-center gap-2 px-3 min-h-[40px] rounded-full border border-line text-sm text-mute hover:text-ink hover:bg-surface transition" title="Cloud sync details and setup">
+        <div id="cloudStatusBadge" class="hidden md:inline-flex items-center gap-2 px-3 min-h-[40px] rounded-full border border-line text-sm text-mute" title="Cloud sync status">
           <span id="cloudStatusDot" class="dot bg-faint dot-live"></span>
           <span id="cloudStatusText">Connecting</span>
-        </button>
+        </div>
 
         <!-- Sign in -->
         <button id="googleSignInBtn" type="button" class="hidden sm:inline-flex max-sm:!hidden btn btn-quiet btn-sm">
@@ -68,9 +68,6 @@
         </div>
 
         <!-- Desktop actions -->
-        <button id="openRulesHelperBtn" type="button" class="hidden sm:inline-flex icon-btn" title="Cloud setup and security rules" aria-label="Cloud setup">
-          <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/></svg>
-        </button>
         <button id="openBackupModalBtn" type="button" class="hidden sm:inline-flex icon-btn" title="Backup and export" aria-label="Backup and export">
           <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
         </button>
@@ -96,6 +93,10 @@
                 </div>
               </div>
             </div>
+            <div class="px-4 py-2 border-b border-line flex items-center gap-2 text-xs text-mute">
+              <span id="mobileCloudDot" class="dot bg-faint dot-live"></span>
+              <span id="mobileCloudText">Connecting</span>
+            </div>
             <button id="mobileSignInBtn" type="button" class="w-full flex items-center gap-3 px-4 min-h-[48px] text-sm text-ink hover:bg-surface transition text-left">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
@@ -106,7 +107,6 @@
               <span>Sign in with Google</span>
             </button>
             <button id="mobileSignOutBtn" type="button" class="hidden w-full items-center gap-3 px-4 min-h-[48px] text-sm text-ink hover:bg-surface transition text-left">Sign out</button>
-            <button id="mobileCloudSetupBtn" type="button" class="w-full flex items-center gap-3 px-4 min-h-[48px] text-sm text-ink hover:bg-surface transition text-left">Cloud setup</button>
             <button id="mobileBackupBtn" type="button" class="w-full flex items-center gap-3 px-4 min-h-[48px] text-sm text-ink hover:bg-surface transition text-left">Backup and export</button>
             <button id="mobileThemeBtn" type="button" data-theme-toggle class="w-full flex items-center justify-between gap-3 px-4 min-h-[48px] text-sm text-ink hover:bg-surface transition text-left">
               <span>Theme</span>
@@ -173,7 +173,7 @@
               <span id="streakStatusLabel">Streak running</span>
             </span>
             <span id="currentLapNumberBadge" class="text-mute text-sm font-medium">Lap 1</span>
-            <span id="cravingsDefeatedBadge" class="hidden sm:inline text-tide-text text-sm font-medium">
+            <span id="cravingsDefeatedBadge" class="text-tide-text text-sm font-medium">
               <span id="cravingsDefeatedText">0 urges surfed</span>
             </span>
           </div>
@@ -604,7 +604,7 @@
             <button id="copyFirestoreRulesBtn" type="button" class="btn btn-lamp btn-sm">Copy rules</button>
           </div>
           <p class="text-mute mb-3">In Firebase Console &gt; Build &gt; Firestore Database &gt; Rules, paste these exact rules.</p>
-          <pre id="firestoreRulesCode" class="bg-surface border border-line rounded-2xl p-4 text-[0.75rem] leading-relaxed text-ink overflow-x-auto select-all scroll-quiet" style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;">rules_version = '2';
+          <pre id="firestoreRulesCode" class="bg-surface border border-line rounded-2xl p-4 text-[0.75rem] leading-relaxed text-ink overflow-x-auto select-all scroll-quiet" style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;">rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /artifacts/{appId}/users/{userId} {

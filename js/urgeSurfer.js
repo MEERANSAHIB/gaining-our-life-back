@@ -8,7 +8,7 @@ window.DetoxUrgeSurfer = {
 
   startSession(laps, elements) {
     this.remainingSeconds = 90;
-    if (elements.defeatedBtn) elements.defeatedBtn.classList.remove('animate-pulse');
+    if (elements.defeatedBtn) elements.defeatedBtn.classList.remove('dot-live');
     this.updateDisplay(elements);
 
     // 1. Generate dynamic reality check from actual user data

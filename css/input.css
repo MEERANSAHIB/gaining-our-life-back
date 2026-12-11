@@ -54,8 +54,8 @@
     --c-ember-text: 176 42 65;
     --disc: var(--c-lamp);
     --disc-alpha: 0.24;
-    --disc-x: 88%;
-    --disc-y: 30%;
+    --disc-x: 84%;
+    --disc-y: 28%;
   }
 
   /* Afternoon, noon to 5pm: sky mist */
@@ -63,8 +63,8 @@
     --c-ground: 227 238 247;
     --c-surface: 241 247 252;
     --c-line: 190 208 226;
-    --disc-x: 82%;
-    --disc-y: 8%;
+    --disc-x: 80%;
+    --disc-y: 22%;
   }
 
   /* Evening, 5pm to 10pm: dusk indigo */
@@ -88,7 +88,7 @@
     --c-ember-text: 255 143 161;
     --disc: var(--c-lamp);
     --disc-alpha: 0.24;
-    --disc-x: 90%;
+    --disc-x: 84%;
     --disc-y: 26%;
   }
 
@@ -114,19 +114,20 @@
     --c-ember-text: 255 143 161;
     --disc: var(--c-ink);
     --disc-alpha: 0.07;
-    --disc-x: 84%;
-    --disc-y: 10%;
+    --disc-x: 82%;
+    --disc-y: 24%;
   }
 
   html {
     -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
   }
 
   body {
     @apply bg-ground text-ink font-sans antialiased;
     font-size: 16px;
     line-height: 1.5;
-    overflow-x: hidden;
+    overflow-x: clip;
     transition: background-color 0.6s ease, color 0.6s ease;
   }
 
@@ -357,7 +358,8 @@
 
   /* ---- Hero ----------------------------------------------------------------- */
   .hero {
-    @apply relative overflow-hidden;
+    @apply relative;
+    overflow: visible;
     isolation: isolate;
   }
   /* The hour, drawn as a disc: sun by day, moon at night. */
@@ -375,9 +377,9 @@
 
   @media (min-width: 1024px) {
     .hero-disc {
-      width: 300px;
-      top: 0;
-      transform: translate(-50%, -38%);
+      width: 280px;
+      top: 50%;
+      transform: translate(-50%, -50%);
     }
   }
 

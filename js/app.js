@@ -95,9 +95,10 @@ function queryElements() {
     mobileUserAvatar: document.getElementById('mobileUserAvatar'),
     mobileUserDisplayName: document.getElementById('mobileUserDisplayName'),
     mobileUserEmail: document.getElementById('mobileUserEmail'),
+    mobileCloudDot: document.getElementById('mobileCloudDot'),
+    mobileCloudText: document.getElementById('mobileCloudText'),
     mobileSignInBtn: document.getElementById('mobileSignInBtn'),
     mobileSignOutBtn: document.getElementById('mobileSignOutBtn'),
-    mobileCloudSetupBtn: document.getElementById('mobileCloudSetupBtn'),
     mobileBackupBtn: document.getElementById('mobileBackupBtn'),
     mobileInstallItem: document.getElementById('mobileInstallItem'),
     mobileInstallBtn: document.getElementById('mobileInstallBtn'),
@@ -113,7 +114,6 @@ function queryElements() {
     cloudDiagnosticTitle: document.getElementById('cloudDiagnosticTitle'),
     cloudDiagnosticMessage: document.getElementById('cloudDiagnosticMessage'),
     diagnosticOpenRulesBtn: document.getElementById('diagnosticOpenRulesBtn'),
-    openRulesHelperBtn: document.getElementById('openRulesHelperBtn'),
     rulesHelperModal: document.getElementById('rulesHelperModal'),
     closeRulesHelperModalBtn: document.getElementById('closeRulesHelperModalBtn'),
     copyFirestoreRulesBtn: document.getElementById('copyFirestoreRulesBtn'),
@@ -595,8 +595,9 @@ function handleResetClick() {
     accumulatedMs: 0,
     streakInitialStartTime: now
   };
+  if (el.backdateDrawer) el.backdateDrawer.classList.add('hidden');
   saveTimerStateToCloud();
-  showToast("Stopwatch reset to 00:00:00");
+  showToast("Lap discarded. Fresh lap started at 00:00:00.");
 }
 
 function startStopwatchIfFirstVisit() {
@@ -812,23 +813,26 @@ function handleUrgeRelapsed() {
 // Firebase Cloud Synchronization
 // -------------------------------------------------------------------------
 function updateCloudBadge(status, label) {
-  if (!el.cloudStatusText || !el.cloudStatusDot) return;
-  el.cloudStatusText.textContent = label;
-  el.cloudStatusDot.className = "dot ";
-  if (status === 'online') {
-    el.cloudStatusDot.classList.add('bg-lamp');
-    if (el.backupModalCloudState) {
-      el.backupModalCloudState.textContent = "Connected and synced";
-      el.backupModalCloudState.className = "font-semibold text-lamp-text";
-    }
-  } else if (status === 'syncing') {
-    el.cloudStatusDot.classList.add('bg-faint', 'dot-live');
-  } else {
-    el.cloudStatusDot.classList.add('bg-mute');
-    if (el.backupModalCloudState) {
-      el.backupModalCloudState.textContent = "Offline / Local Storage Mode";
-      el.backupModalCloudState.className = "font-semibold text-ink";
-    }
+  const dotClasses = status === 'online'
+    ? ['dot', 'bg-lamp']
+    : status === 'syncing'
+      ? ['dot', 'bg-faint', 'dot-live']
+      : ['dot', 'bg-mute'];
+
+  if (el.cloudStatusText && el.cloudStatusDot) {
+    el.cloudStatusText.textContent = label;
+    el.cloudStatusDot.className = dotClasses.join(' ');
+  }
+  if (el.mobileCloudText && el.mobileCloudDot) {
+    el.mobileCloudText.textContent = label;
+    el.mobileCloudDot.className = dotClasses.join(' ');
+  }
+  if (status === 'online' && el.backupModalCloudState) {
+    el.backupModalCloudState.textContent = "Connected and synced";
+    el.backupModalCloudState.className = "font-semibold text-lamp-text";
+  } else if (status !== 'online' && status !== 'syncing' && el.backupModalCloudState) {
+    el.backupModalCloudState.textContent = "Offline / Local Storage Mode";
+    el.backupModalCloudState.className = "font-semibold text-ink";
   }
 }
 
@@ -969,6 +973,17 @@ async function deleteLapFromCloud(lapId) {
   }
 }
 
+function showPermissionDeniedBanner() {
+  updateCloudBadge('offline', 'Rules Setup Needed');
+  if (el.cloudDiagnosticBanner) {
+    if (el.cloudDiagnosticTitle) el.cloudDiagnosticTitle.textContent = 'Firestore Permission Denied';
+    if (el.cloudDiagnosticMessage) {
+      el.cloudDiagnosticMessage.textContent = 'Signed in as Google account, but Firestore rules rejected access. Click "See setup steps" to copy and deploy the required rules.';
+    }
+    el.cloudDiagnosticBanner.classList.remove('hidden');
+  }
+}
+
 function setupFirestoreListeners() {
   if (!state.user || !db) return;
 
@@ -1011,14 +1026,7 @@ function setupFirestoreListeners() {
     },
     (error) => {
       console.error("Error listening to timer state:", error);
-      updateCloudBadge('offline', 'Rules Setup Needed');
-      if (el.cloudDiagnosticBanner) {
-        if (el.cloudDiagnosticTitle) el.cloudDiagnosticTitle.textContent = 'Firestore Permission Denied';
-        if (el.cloudDiagnosticMessage) {
-          el.cloudDiagnosticMessage.textContent = 'Signed in as Google account, but Firestore rules rejected access. Click "Cloud Setup" in the menu to copy and deploy the required rules.';
-        }
-        el.cloudDiagnosticBanner.classList.remove('hidden');
-      }
+      showPermissionDeniedBanner();
       renderAll();
     }
   );
@@ -1049,14 +1057,7 @@ function setupFirestoreListeners() {
     (error) => {
       console.error("Error listening to laps:", error);
       if (error && error.code === 'permission-denied') {
-        updateCloudBadge('offline', 'Rules Setup Needed');
-        if (el.cloudDiagnosticBanner) {
-          if (el.cloudDiagnosticTitle) el.cloudDiagnosticTitle.textContent = 'Firestore Permission Denied';
-          if (el.cloudDiagnosticMessage) {
-            el.cloudDiagnosticMessage.textContent = 'Signed in as Google account, but Firestore rules rejected access. Click "Cloud Setup" in the menu to copy and deploy the required rules.';
-          }
-          el.cloudDiagnosticBanner.classList.remove('hidden');
-        }
+        showPermissionDeniedBanner();
       }
     }
   );
@@ -1456,7 +1457,21 @@ function bindEvents() {
   if (el.urgeRelapsedBtn) el.urgeRelapsedBtn.addEventListener('click', handleUrgeRelapsed);
 
   // Backdate Start Time
-  if (el.openBackdateBtn) el.openBackdateBtn.addEventListener('click', () => el.backdateDrawer.classList.toggle('hidden'));
+  const toLocalInputVal = (ms) => {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+  if (el.openBackdateBtn && el.backdateDrawer) {
+    el.openBackdateBtn.addEventListener('click', () => {
+      const isOpening = el.backdateDrawer.classList.contains('hidden');
+      el.backdateDrawer.classList.toggle('hidden');
+      if (isOpening && el.customStartTimeInput) {
+        el.customStartTimeInput.max = toLocalInputVal(Date.now());
+        el.customStartTimeInput.value = toLocalInputVal(state.timer.streakInitialStartTime || Date.now());
+      }
+    });
+  }
   if (el.closeBackdateBtn) el.closeBackdateBtn.addEventListener('click', () => el.backdateDrawer.classList.add('hidden'));
   if (el.applyBackdateBtn) {
     el.applyBackdateBtn.addEventListener('click', () => {
@@ -1538,11 +1553,9 @@ function bindEvents() {
     });
   }
 
-  // Cloud Diagnostics Modal
+  // Cloud Diagnostics Modal (opened only via diagnostic banner / unauthorized-domain errors)
   const openRulesModal = () => el.rulesHelperModal && el.rulesHelperModal.classList.remove('hidden');
   const closeRulesModal = () => el.rulesHelperModal && el.rulesHelperModal.classList.add('hidden');
-  if (el.openRulesHelperBtn) el.openRulesHelperBtn.addEventListener('click', openRulesModal);
-  if (el.cloudStatusBadge) el.cloudStatusBadge.addEventListener('click', openRulesModal);
   if (el.diagnosticOpenRulesBtn) el.diagnosticOpenRulesBtn.addEventListener('click', openRulesModal);
   if (el.closeRulesHelperModalBtn) el.closeRulesHelperModalBtn.addEventListener('click', closeRulesModal);
   if (el.copyFirestoreRulesBtn && el.firestoreRulesCode) {
@@ -1690,12 +1703,6 @@ function bindEvents() {
       handleGoogleSignOut();
     });
   }
-  if (el.mobileCloudSetupBtn) {
-    el.mobileCloudSetupBtn.addEventListener('click', () => {
-      if (el.mobileMenuDropdown) el.mobileMenuDropdown.classList.add('hidden');
-      if (el.rulesHelperModal) el.rulesHelperModal.classList.remove('hidden');
-    });
-  }
   if (el.mobileBackupBtn) {
     el.mobileBackupBtn.addEventListener('click', () => {
       if (el.mobileMenuDropdown) el.mobileMenuDropdown.classList.add('hidden');
@@ -1709,7 +1716,7 @@ function bindEvents() {
     });
   }
 
-  // Backdrop click dismiss for all modals
+  // Backdrop click and Escape key dismiss for modals and menu
   [el.relapseModal, el.backupModal, el.rulesHelperModal, el.urgeSurferModal].forEach(modal => {
     if (!modal) return;
     modal.addEventListener('click', (e) => {
@@ -1720,6 +1727,15 @@ function bindEvents() {
           modal.classList.add('hidden');
         }
       }
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (el.mobileMenuDropdown) el.mobileMenuDropdown.classList.add('hidden');
+    if (el.urgeSurferModal && !el.urgeSurferModal.classList.contains('hidden')) closeUrgeSurfer();
+    [el.relapseModal, el.backupModal, el.rulesHelperModal].forEach(modal => {
+      if (modal && !modal.classList.contains('hidden')) modal.classList.add('hidden');
     });
   });
 
