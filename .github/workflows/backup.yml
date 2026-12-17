@@ -1,0 +1,40 @@
+name: Nightly Encrypted Neon Backup
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 02:00 IST daily
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL 16 client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-16 openssl
+      - name: Dump & AES-256 Encrypt Neon DB
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DIRECT_DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_ENCRYPTION_KEY" ]; then
+            echo "Skipping backup: NEON_DIRECT_DATABASE_URL or BACKUP_ENCRYPTION_KEY not set."
+            exit 0
+          fi
+          mkdir -p backups
+          STAMP=$(date -u +%Y%m%d_%H%M%S)
+          pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl -f "backups/lifeback_${STAMP}.dump"
+          openssl enc -aes-256-cbc -salt -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY \
+            -in "backups/lifeback_${STAMP}.dump" \
+            -out "backups/lifeback_${STAMP}.dump.enc"
+          rm -f "backups/lifeback_${STAMP}.dump"
+      - name: Upload encrypted backup artifact (14-day retention)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-encrypted-backup-${{ github.run_id }}
+          path: backups/*.dump.enc
+          if-no-files-found: ignore
+          retention-days: 14

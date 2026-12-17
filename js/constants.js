@@ -15,14 +15,6 @@ window.DetoxConstants = {
 
   STANDALONE_APP_ID: "gaining-our-life-back-v1",
 
-  LOCAL_STORAGE_KEYS: {
-    TIMER: 'detox_pulse_timer_cache_v1',
-    LAPS: 'detox_pulse_laps_cache_v1',
-    STATS: 'detox_pulse_stats_v1',
-    ACTIVE_TAB: 'detox_active_tab_v1',
-    OWNER_UID: 'detox_pulse_owner_uid_v1'
-  },
-
   PLATFORM_OPTIONS: [
     "Instagram",
     "YouTube / Shorts",

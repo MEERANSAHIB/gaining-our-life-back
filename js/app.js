@@ -87,7 +87,6 @@ function resetLocalSessionData() {
   state.timer = createIdleTimer();
   state.laps = [];
   state.urgesDefeated = 0;
-  window.DetoxStorage.clearLocalState();
 }
 
 function queryElements() {
@@ -297,7 +296,6 @@ function getElapsedMs() {
 // -------------------------------------------------------------------------
 function switchTab(targetTab) {
   state.activeTab = targetTab;
-  window.DetoxStorage.saveActiveTab(targetTab);
 
   const views = {
     stopwatch: el.viewStopwatch,
@@ -581,7 +579,6 @@ function toggleStopwatch() {
   }
   state.timer.currentLapStartTime = now;
   state.timer.isRunning = true;
-  if (!state.user) window.DetoxStorage.setOwnerUid('local-started');
   triggerHaptic('start');
   showToast("Lap started. The timer is running.");
   saveTimerStateToCloud();
@@ -614,7 +611,6 @@ function handleResetClick() {
     accumulatedMs: 0,
     streakInitialStartTime: now
   };
-  if (!state.user) window.DetoxStorage.setOwnerUid('local-started');
   if (el.backdateDrawer) el.backdateDrawer.classList.add('hidden');
   saveTimerStateToCloud();
   showToast("Lap discarded. Fresh lap started at 00:00:00.");
@@ -807,7 +803,6 @@ async function handleUrgeDefeated() {
   closeUrgeSurfer();
   triggerHaptic('success');
   state.urgesDefeated = (state.urgesDefeated || 0) + 1;
-  window.DetoxStorage.saveStats(state.urgesDefeated);
   renderKPIsAndAnalytics();
   saveTimerStateToCloud();
   showToast(`Urge surfed. That is ${state.urgesDefeated} so far.`);
@@ -918,7 +913,6 @@ function updateAuthUI(user) {
 }
 
 async function saveTimerStateToCloud() {
-  window.DetoxStorage.saveTimer(state.timer);
   renderStopwatchUI();
   if (!state.user || !db) return;
   try {
@@ -935,14 +929,13 @@ async function saveTimerStateToCloud() {
     updateCloudBadge('online', 'Synced');
   } catch (err) {
     console.error("Failed to save timer state:", err);
-    updateCloudBadge('offline', 'Cached Locally');
+    updateCloudBadge('offline', 'Sync Failed');
   }
 }
 
 async function addLapRecordToCloud(lapRecord) {
   if (!state.user || !db) {
     state.laps.unshift({ id: 'local-' + Date.now(), ...lapRecord });
-    window.DetoxStorage.saveLaps(state.laps);
     renderAll();
     return;
   }
@@ -953,23 +946,20 @@ async function addLapRecordToCloud(lapRecord) {
     if (!state.laps.some(l => l.relapsedAtMs === lapRecord.relapsedAtMs)) {
       state.laps.unshift({ id: docRef.id, ...lapRecord });
     }
-    window.DetoxStorage.saveLaps(state.laps);
     updateCloudBadge('online', 'Synced');
   } catch (err) {
     console.error("Failed to add lap record:", err);
     state.laps.unshift({ id: 'local-' + Date.now(), ...lapRecord });
-    window.DetoxStorage.saveLaps(state.laps);
     renderAll();
-    updateCloudBadge('offline', 'Saved Locally');
+    updateCloudBadge('offline', 'Sync Failed');
   }
 }
 
 async function deleteLapFromCloud(lapId) {
   state.laps = state.laps.filter(l => l.id !== lapId);
-  window.DetoxStorage.saveLaps(state.laps);
   renderAll();
   if (!state.user || !db || String(lapId).startsWith('local-')) {
-    showToast("Deleted lap entry from local storage");
+    showToast("Deleted lap entry");
     return;
   }
   try {
@@ -989,7 +979,6 @@ if (syncChannel) {
     const msg = event && event.data;
     if (msg && msg.type === 'reset' && (!msg.uid || msg.uid === state.userId)) {
       resetLocalSessionData();
-      if (msg.uid) window.DetoxStorage.setOwnerUid(msg.uid);
       renderAll();
     }
   };
@@ -997,9 +986,8 @@ if (syncChannel) {
 
 async function resetAllAccountData() {
   const signedInUid = state.user ? state.userId : null;
-  // Clear local memory + storage before deleting cloud docs so onSnapshot cannot re-upload old laps.
+  // Clear local memory before deleting cloud docs so onSnapshot cannot re-upload old laps.
   resetLocalSessionData();
-  if (signedInUid) window.DetoxStorage.setOwnerUid(signedInUid);
   if (syncChannel) syncChannel.postMessage({ type: 'reset', uid: signedInUid });
   renderAll();
 
@@ -1069,9 +1057,7 @@ function setupFirestoreListeners() {
         };
         if (data.urgesDefeated !== undefined) {
           state.urgesDefeated = Number(data.urgesDefeated || 0);
-          window.DetoxStorage.saveStats(state.urgesDefeated);
         }
-        window.DetoxStorage.saveTimer(state.timer);
       } else {
         // New cloud account: never auto-start the timer; preserve current state (idle by default).
         saveTimerStateToCloud();
@@ -1114,7 +1100,6 @@ function setupFirestoreListeners() {
 
       loadedLaps.sort((a, b) => (b.relapsedAtMs || 0) - (a.relapsedAtMs || 0));
       state.laps = loadedLaps;
-      window.DetoxStorage.saveLaps(state.laps);
       renderAll();
     },
     (error) => {
@@ -1139,15 +1124,8 @@ function applyLocalAuthState() {
 function applySignedInUser(user, showGreeting = false) {
   if (!user || user.isAnonymous) return;
 
-  // Clear local cache from any previous Google account so its timer/laps never
-  // leak or auto-start on the newly signed-in account. If the cache wasn't
-  // explicitly started locally in this build ('local-started'), ensure the timer
-  // doesn't auto-start from legacy localStorage data either.
-  const cachedOwner = window.DetoxStorage.getOwnerUid();
-  if (cachedOwner && cachedOwner !== user.uid && cachedOwner !== 'local-started') {
+  if (state.userId && state.userId !== user.uid) {
     resetLocalSessionData();
-  } else if (cachedOwner !== 'local-started' && cachedOwner !== user.uid) {
-    state.timer = createIdleTimer();
   }
 
   state.user = user;
@@ -1156,7 +1134,6 @@ function applySignedInUser(user, showGreeting = false) {
   if (el.footerUserId) el.footerUserId.textContent = state.userId;
   updateAuthUI(user);
   updateCloudBadge('online', 'Synced');
-  window.DetoxStorage.setOwnerUid(user.uid);
   if (showGreeting) {
     showToast(`Signed in as ${user.displayName || user.email}`);
   }
@@ -1166,12 +1143,6 @@ function applySignedInUser(user, showGreeting = false) {
 async function executeGoogleRedirect(provider) {
   updateCloudBadge('syncing', 'Connecting');
   showToast("Opening Google Sign-In...");
-  
-  // Persist local state securely before leaving page
-  window.DetoxStorage.saveTimer(state.timer);
-  window.DetoxStorage.saveLaps(state.laps);
-  window.DetoxStorage.saveStats(state.urgesDefeated);
-  window.DetoxStorage.saveActiveTab(state.activeTab);
 
   await signInWithRedirect(auth, provider);
 }
@@ -1453,7 +1424,6 @@ function handleJsonFileImport(file) {
         saveTimerStateToCloud();
       }
 
-      window.DetoxStorage.saveLaps(state.laps);
       renderAll();
       if (el.backupModal) el.backupModal.classList.add('hidden');
       showToast(`Imported ${newCount} new lap(s)`);
@@ -1533,7 +1503,6 @@ function bindEvents() {
         accumulatedMs: 0,
         streakInitialStartTime: chosenMs
       };
-      if (!state.user) window.DetoxStorage.setOwnerUid('local-started');
       el.backdateDrawer.classList.add('hidden');
       saveTimerStateToCloud();
       showToast("Start time updated");
@@ -1856,23 +1825,12 @@ window.addEventListener('DOMContentLoaded', () => {
   queryElements();
   bindEvents();
 
-  // Load from local storage immediately (Zero delay)
-  const cached = window.DetoxStorage.loadLocalState();
-  if (cached.timer) {
-    state.timer = {
-      isRunning: Boolean(cached.timer.isRunning),
-      currentLapStartTime: cached.timer.currentLapStartTime || null,
-      accumulatedMs: Number(cached.timer.accumulatedMs || 0),
-      streakInitialStartTime: cached.timer.streakInitialStartTime || null
-    };
-  } else {
-    state.timer = createIdleTimer();
-  }
-  if (cached.laps && cached.laps.length > 0) state.laps = cached.laps;
-  state.urgesDefeated = cached.urgesDefeated || 0;
+  state.timer = createIdleTimer();
+  state.laps = [];
+  state.urgesDefeated = 0;
 
-  // Restore active tab or default to stopwatch
-  switchTab(cached.activeTab || 'stopwatch');
+  // Default to stopwatch tab
+  switchTab('stopwatch');
 
   // Connect Firebase in background
   cloudInitPromise = initCloudSync();

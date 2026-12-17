@@ -23,3 +23,25 @@ node_modules/
 dist/
 build/
 .cache/
+
+# Python / FastAPI / Testing
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite*
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# Environment secrets & local dumps
+.env
+.env.*
+!.env.example
+backups/
+*.sql
+*.sql.enc

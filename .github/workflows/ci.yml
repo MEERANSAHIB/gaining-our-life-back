@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Ruff & Mypy
+        run: |
+          ruff check .
+          mypy app
+      - name: Alembic migration check
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./ci_mig.db
+        run: alembic upgrade head
+      - name: Pytest (>= 80% coverage)
+        env:
+          APP_ENV: test
+          LLM_FAKE: "true"
+          SECRET_KEY: ci-test-secret-key-at-least-thirty-two-characters-long
+        run: pytest tests --cov=app --cov-fail-under=80
+      - name: Prompt evals (offline LLM_FAKE)
+        env:
+          APP_ENV: test
+          LLM_FAKE: "true"
+          SECRET_KEY: ci-test-secret-key-at-least-thirty-two-characters-long
+        run: python ../evals/run_evals.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm install --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run type-check
+      - run: npm test
+      - run: npm run build
+
+  secret-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify no provider secrets in frontend
+        run: |
+          if grep -rnE "(sk-[A-Za-z0-9]{15,}|AIza[0-9A-Za-z\-_]{20,}|GEMINI_API_KEY|SECRET_KEY)" frontend/src; then
+            echo "Potential secret reference found in frontend/src"
+            exit 1
+          fi

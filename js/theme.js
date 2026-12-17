@@ -5,17 +5,12 @@
 // css/input.css. Mode is "auto" (follows the clock), "day" or "night".
 // =========================================================================
 (function () {
-  var KEY = 'lifeback_theme_mode_v1';
   var MODES = ['auto', 'day', 'night'];
   var LABELS = { auto: 'Follows the hour', day: 'Always day', night: 'Always night' };
+  var currentMode = 'auto';
 
   function readMode() {
-    try {
-      var m = localStorage.getItem(KEY);
-      return MODES.indexOf(m) >= 0 ? m : 'auto';
-    } catch (e) {
-      return 'auto';
-    }
+    return currentMode;
   }
 
   function clockDaypart(date) {
@@ -57,15 +52,10 @@
   }
 
   function cycle() {
-    var next = MODES[(MODES.indexOf(readMode()) + 1) % MODES.length];
-    try {
-      localStorage.setItem(KEY, next);
-    } catch (e) {
-      /* storage can be blocked; the choice then lasts until reload */
-    }
+    currentMode = MODES[(MODES.indexOf(readMode()) + 1) % MODES.length];
     apply();
     if (window.DetoxTheme && typeof window.DetoxTheme.onChange === 'function') {
-      window.DetoxTheme.onChange(next);
+      window.DetoxTheme.onChange(currentMode);
     }
   }
 
