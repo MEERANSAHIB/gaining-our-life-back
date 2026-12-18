@@ -208,6 +208,18 @@ export const api = {
     return res;
   },
 
+  /** Android app: finish Google sign-in by redeeming the deep-link code with the PKCE verifier. */
+  async googleAppExchange(code: string, verifier: string): Promise<AuthTokenResponse> {
+    const res = await request<AuthTokenResponse>(
+      '/auth/google/app-exchange',
+      { method: 'POST', body: JSON.stringify({ code, verifier }) },
+      0,
+      false,
+    );
+    setAccessToken(res.access_token);
+    return res;
+  },
+
   async tryRestoreSession(): Promise<AuthTokenResponse | null> {
     try {
       // First check /auth/me using stored access token or httpOnly access cookie,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import secrets
 import uuid
@@ -69,3 +70,54 @@ def decode_access_token(token: str, settings: Settings | None = None) -> dict[st
     if decoded.get("type") != "access":
         raise jwt.InvalidTokenError("Unexpected token type")
     return dict(decoded)
+
+
+# --- Native app sign-in handoff (Google OAuth in the Android app) -----------------------------
+# Google blocks OAuth inside embedded WebViews, so the Android app runs the OAuth flow in a
+# Chrome Custom Tab. The callback can't set cookies for the app's WebView, so it hands the app a
+# short-lived signed code via a deep link. The code is bound to a PKCE challenge: only the app
+# instance holding the matching verifier can exchange it, so another app that registers the same
+# URL scheme and intercepts the link gains nothing.
+
+APP_HANDOFF_TOKEN_TYPE = "app_handoff"
+APP_HANDOFF_TTL_SECONDS = 120
+
+
+def pkce_challenge_from_verifier(verifier: str) -> str:
+    """RFC 7636 S256: base64url(sha256(verifier)) without padding."""
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def create_app_handoff_code(
+    user_id: uuid.UUID,
+    code_challenge: str,
+    settings: Settings | None = None,
+) -> str:
+    """Sign a one-purpose, two-minute code that names the user and the PKCE challenge."""
+    s = settings or get_settings()
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(user_id),
+        "chal": code_challenge,
+        "type": APP_HANDOFF_TOKEN_TYPE,
+        "jti": secrets.token_urlsafe(12),
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(seconds=APP_HANDOFF_TTL_SECONDS)).timestamp()),
+    }
+    return str(jwt.encode(payload, s.secret_key, algorithm=JWT_ALGORITHM))
+
+
+def verify_app_handoff_code(code: str, verifier: str, settings: Settings | None = None) -> uuid.UUID:
+    """Return the user id if the code is valid, unexpired and matches the verifier.
+
+    Raises jwt.PyJWTError (or ValueError) on any mismatch.
+    """
+    s = settings or get_settings()
+    decoded = jwt.decode(code, s.secret_key, algorithms=[JWT_ALGORITHM])
+    if decoded.get("type") != APP_HANDOFF_TOKEN_TYPE:
+        raise jwt.InvalidTokenError("Unexpected token type")
+    expected = str(decoded.get("chal") or "")
+    if not expected or not secrets.compare_digest(expected, pkce_challenge_from_verifier(verifier)):
+        raise jwt.InvalidTokenError("PKCE verifier mismatch")
+    return uuid.UUID(str(decoded["sub"]))

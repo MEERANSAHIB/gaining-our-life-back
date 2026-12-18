@@ -20,6 +20,13 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class AppHandoffExchangeRequest(BaseModel):
+    """Android app: swap the deep-link handoff code for a session, proving the PKCE verifier."""
+
+    code: str = Field(min_length=20, max_length=2048)
+    verifier: str = Field(min_length=43, max_length=128, pattern=r"^[A-Za-z0-9\-._~]+$")
+
+
 class UserProfileOut(BaseModel):
     id: uuid.UUID
     email: EmailStr
