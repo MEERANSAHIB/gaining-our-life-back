@@ -14,6 +14,7 @@ import {
   getElapsedMs,
   getSampleLaps,
 } from './lib/constants';
+import { onWidgetAction, syncWidget } from './lib/nativeWidget';
 import type {
   ActiveTab,
   CreateLapInput,
@@ -169,6 +170,13 @@ export function App(): React.ReactElement {
     maxPastLapMs <= 0
       ? Math.min(100, (elapsedMs / (24 * 3600000)) * 100)
       : Math.min(100, (elapsedMs / maxPastLapMs) * 100);
+
+  // Android home-screen widget: mirror the timer, and open the urge surfer from its button.
+  useEffect(() => {
+    syncWidget(timer, maxPastLapMs);
+  }, [timer, maxPastLapMs]);
+
+  useEffect(() => onWidgetAction(() => setUrgeModalOpen(true)), []);
 
   const handleCycleTheme = async (): Promise<void> => {
     const next = THEME_ORDER[(THEME_ORDER.indexOf(themeMode) + 1) % THEME_ORDER.length];
