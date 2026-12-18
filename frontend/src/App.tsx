@@ -4,6 +4,7 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { AuthModal } from './components/AuthModal';
 import { BackupModal } from './components/BackupModal';
 import { JournalView } from './components/JournalView';
+import { LapAdjustSection } from './components/LapAdjustSection';
 import { RelapseModal } from './components/RelapseModal';
 import { UrgeSurferModal } from './components/UrgeSurferModal';
 import {
@@ -674,52 +675,7 @@ export function App(): React.ReactElement {
                     I slipped. Save this lap and reflect
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => setBackdateOpen((v) => !v)}
-                  className="link-btn self-start"
-                >
-                  Change start time
-                </button>
               </div>
-
-              {backdateOpen && (
-                <div className="mt-4 rule-top pt-5">
-                  <div className="flex items-center justify-between mb-1">
-                    <label htmlFor="customStartTimeInput" className="field-label">
-                      Start time for this lap
-                    </label>
-                    <button type="button" onClick={() => setBackdateOpen(false)} className="link-btn">
-                      Close
-                    </button>
-                  </div>
-                  <p className="field-hint mb-3">
-                    Stopped scrolling earlier today or yesterday? Set the time you actually quit.
-                  </p>
-                  <div className="flex gap-2">
-                    <input
-                      id="customStartTimeInput"
-                      type="datetime-local"
-                      value={backdateValue}
-                      onChange={(e) => setBackdateValue(e.target.value)}
-                      className="field flex-1 min-w-0"
-                    />
-                    <button type="button" onClick={handleApplyBackdate} className="btn btn-lamp !px-5">
-                      Apply
-                    </button>
-                  </div>
-                  <div className="mt-4 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={handleDiscardReset}
-                      className={`link-btn ${resetConfirmPending ? 'text-ember-text font-semibold' : ''}`}
-                    >
-                      {resetConfirmPending ? 'Tap again to discard' : 'Discard lap and reset to zero'}
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           </section>
         )}
@@ -736,6 +692,17 @@ export function App(): React.ReactElement {
             }}
             onLoadDemo={handleLoadDemo}
             onOpenAuth={() => setAuthModalOpen(true)}
+          />
+        )}
+        {activeTab === 'analytics' && (
+          <LapAdjustSection
+            open={backdateOpen}
+            onToggle={() => setBackdateOpen((v) => !v)}
+            startValue={backdateValue}
+            onStartValueChange={setBackdateValue}
+            onApplyStart={handleApplyBackdate}
+            resetConfirmPending={resetConfirmPending}
+            onDiscardReset={handleDiscardReset}
           />
         )}
 
