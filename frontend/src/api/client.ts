@@ -9,6 +9,7 @@ import type {
 } from '../types/detox';
 
 const API_BASE = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+const ACCESS_TOKEN_STORAGE_KEY = 'lifeback_access_token_v1';
 
 export class ApiError extends Error {
   status: number;
@@ -21,15 +22,52 @@ export class ApiError extends Error {
   }
 }
 
-let accessToken: string | null = null;
+function readStoredToken(): string | null {
+  try {
+    return localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore storage quota / private browsing errors
+  }
+}
+
+let accessToken: string | null = readStoredToken();
 let refreshPromise: Promise<string | null> | null = null;
 let coldStartListener: ((waking: boolean) => void) | null = null;
 
+const authChannel =
+  typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('lifeback_auth_v1') : null;
+if (authChannel) {
+  authChannel.onmessage = (event: MessageEvent<{ type?: string; token?: string | null }>) => {
+    if (!event.data) return;
+    if (event.data.type === 'token') {
+      accessToken = event.data.token ?? null;
+      writeStoredToken(accessToken);
+    } else if (event.data.type === 'logout') {
+      accessToken = null;
+      writeStoredToken(null);
+    }
+  };
+}
+
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+  writeStoredToken(token);
+  if (authChannel) {
+    authChannel.postMessage({ type: token ? 'token' : 'logout', token });
+  }
 }
 
 export function getAccessToken(): string | null {
+  if (!accessToken) accessToken = readStoredToken();
   return accessToken;
 }
 
@@ -61,11 +99,17 @@ async function silentRefresh(): Promise<string | null> {
         credentials: 'include',
       });
       if (!resp.ok) {
-        accessToken = null;
+        // Check if another tab concurrently rotated the token and saved a fresh one.
+        const latest = readStoredToken();
+        if (latest && latest !== accessToken) {
+          accessToken = latest;
+          return latest;
+        }
+        setAccessToken(null);
         return null;
       }
       const data = (await resp.json()) as AuthTokenResponse;
-      accessToken = data.access_token;
+      setAccessToken(data.access_token);
       return accessToken;
     } catch {
       return null;
@@ -151,7 +195,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, password, display_name }),
     });
-    accessToken = res.access_token;
+    setAccessToken(res.access_token);
     return res;
   },
 
@@ -160,29 +204,33 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    accessToken = res.access_token;
+    setAccessToken(res.access_token);
     return res;
   },
 
   async tryRestoreSession(): Promise<AuthTokenResponse | null> {
     try {
-      const tok = await silentRefresh();
-      if (!tok) return null;
+      // First check /auth/me using stored access token or httpOnly access cookie,
+      // avoiding unnecessary refresh-token rotation across concurrent tabs.
       const user = await request<UserProfile>('/auth/me');
       return {
-        access_token: tok,
+        access_token: getAccessToken() || '',
         token_type: 'bearer',
         expires_in_seconds: 900,
         user,
       };
     } catch {
+      setAccessToken(null);
       return null;
     }
   },
 
   async logout(): Promise<void> {
-    await request<void>('/auth/logout', { method: 'POST' }, 0, false);
-    accessToken = null;
+    try {
+      await request<void>('/auth/logout', { method: 'POST' }, 0, false);
+    } finally {
+      setAccessToken(null);
+    }
   },
 
   updateProfile(patch: { display_name?: string; theme_mode?: 'auto' | 'day' | 'night' }): Promise<UserProfile> {

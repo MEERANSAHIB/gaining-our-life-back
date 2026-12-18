@@ -1,13 +1,68 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import App from './App';
+import { api, getAccessToken, setAccessToken } from './api/client';
 
 describe('LifeBack App', () => {
-  it('renders idle detox timer without auto-starting', () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+        clear: () => {
+          store.clear();
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setAccessToken(null);
+  });
+
+  it('renders idle detox timer without auto-starting', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ detail: 'Unauthorized' }), { status: 401 }),
+    );
     render(<App />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Gaining Our Life Back' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Gaining Our Life Back' })).toBeInTheDocument();
     expect(screen.getByText('Ready to start')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Start detox lap/i })).toBeInTheDocument();
+  });
+
+  it('restores session across new tabs via stored access token before calling refresh', async () => {
+    setAccessToken('jwt-from-tab-1');
+    expect(localStorage.getItem('lifeback_access_token_v1')).toBe('jwt-from-tab-1');
+    expect(getAccessToken()).toBe('jwt-from-tab-1');
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: 'u-1',
+          email: 'user@example.com',
+          display_name: 'Meeran',
+          avatar_url: null,
+          plan: 'free',
+          role: 'user',
+          theme_mode: 'auto',
+          created_at: new Date().toISOString(),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const restored = await api.tryRestoreSession();
+    expect(restored?.user.email).toBe('user@example.com');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/auth/me');
   });
 });

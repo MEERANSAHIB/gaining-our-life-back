@@ -85,6 +85,12 @@ class Settings(BaseSettings):
         return self.cookie_secure or self.is_production
 
     @property
+    def effective_cookie_samesite(self) -> Literal["lax", "strict", "none"]:
+        if self.effective_cookie_secure and self.is_production and self.cookie_samesite == "lax":
+            return "none"
+        return self.cookie_samesite
+
+    @property
     def uses_redis(self) -> bool:
         return bool(self.redis_url.strip())
 

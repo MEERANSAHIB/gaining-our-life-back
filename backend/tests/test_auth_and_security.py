@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 
+from app.config import Settings
 from app.security.injection import screen_and_wrap_untrusted_text
 from httpx import AsyncClient
 from tests.conftest import register_user
@@ -103,3 +104,33 @@ def test_prompt_injection_guard_flags_and_wraps() -> None:
     assert "<USER_LOG_DATA>" in res.sanitized_text
     assert "</USER_LOG_DATA>" in res.sanitized_text
     assert "[filtered]" in res.sanitized_text
+
+
+async def test_production_cookies_use_root_path_and_samesite_none(
+    test_settings: Settings,
+) -> None:
+    from app.main import create_app
+    from httpx import ASGITransport
+
+    prod_settings = test_settings.model_copy(
+        update={"app_env": "production", "cookie_secure": True, "cookie_samesite": "lax"}
+    )
+    assert prod_settings.effective_cookie_samesite == "none"
+
+    app = create_app(prod_settings)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://testserver") as ac:
+        resp = await ac.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "prod@example.com",
+                "password": "StrongPass123!",
+                "display_name": "Prod",
+            },
+        )
+        assert resp.status_code == 201
+        set_cookies = resp.headers.get_list("set-cookie")
+        refresh_header = next(c for c in set_cookies if "lifeback_refresh=" in c)
+        assert "Path=/" in refresh_header
+        assert "Path=/api/v1/auth" not in refresh_header
+        assert "SameSite=none" in refresh_header.replace("SameSite=None", "SameSite=none")
+        assert "Secure" in refresh_header
