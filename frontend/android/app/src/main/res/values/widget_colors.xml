@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The web app's night palette: [data-daypart='night'] in frontend/src/index.css -->
+    <color name="widget_bg">#0B0F20</color>        <!-- --c-ground -->
+    <color name="widget_border">#28304F</color>    <!-- --c-line -->
+    <color name="widget_amber">#F2BE4A</color>     <!-- --c-lamp -->
+    <color name="widget_amber_ink">#231800</color> <!-- --c-lamp-ink -->
+    <color name="widget_text">#E6E9F4</color>      <!-- --c-ink -->
+    <color name="widget_text_soft">#A9B0CF</color> <!-- --c-mute -->
+    <color name="widget_text_mute">#7F88AD</color> <!-- --c-faint -->
+    <color name="widget_track">#1A2140</color>     <!-- --c-raised -->
+</resources>

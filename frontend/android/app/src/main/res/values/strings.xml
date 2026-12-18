@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Gaining Our Life Back</string>
+    <string name="title_activity_main">Gaining Our Life Back</string>
+    <string name="package_name">com.gainingourlifeback.app</string>
+    <string name="custom_url_scheme">com.gainingourlifeback.app</string>
+
+    <!-- Home-screen widget -->
+    <string name="widget_description">Your current detox lap, live on your home screen.</string>
+    <string name="widget_title">Detox lap</string>
+    <string name="widget_status_default">Ready to start</string>
+    <string name="widget_days_default">0d</string>
+    <string name="widget_progress_default">0% of the 24-hour milestone</string>
+    <string name="widget_urges_default">0 urges surfed</string>
+    <string name="widget_wave_button">Ride the wave</string>
+</resources>
