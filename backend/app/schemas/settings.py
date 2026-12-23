@@ -43,6 +43,7 @@ class UserPrefs(BaseModel):
     blocked_packages: list[str] = Field(default_factory=list, max_length=100)
     blocker_pause_seconds: int = Field(default=60, ge=10, le=300)
     blocker_unlock_minutes: int = Field(default=10, ge=1, le=60)
+    strict_hours: tuple[int, int] | None = None
     notif_milestones: bool = True
     notif_risk_windows: bool = True
     notif_squad: bool = True
@@ -69,6 +70,16 @@ class UserPrefs(BaseModel):
             raise ValueError("Quiet hours must be local hours between 0 and 23.")
         return (start, end)
 
+    @field_validator("strict_hours")
+    @classmethod
+    def _validate_strict_hours(cls, pair: tuple[int, int] | None) -> tuple[int, int] | None:
+        if pair is None:
+            return None
+        start, end = pair
+        if not (0 <= start <= 23 and 0 <= end <= 23):
+            raise ValueError("Strict hours must be local hours between 0 and 23.")
+        return (start, end)
+
 
 class SettingsOut(UserPrefs):
     timezone: str
@@ -84,6 +95,7 @@ class SettingsPatchRequest(BaseModel):
     blocked_packages: list[str] | None = Field(default=None, max_length=100)
     blocker_pause_seconds: int | None = Field(default=None, ge=10, le=300)
     blocker_unlock_minutes: int | None = Field(default=None, ge=1, le=60)
+    strict_hours: tuple[int, int] | None = None
     notif_milestones: bool | None = None
     notif_risk_windows: bool | None = None
     notif_squad: bool | None = None
@@ -97,14 +109,14 @@ class SettingsPatchRequest(BaseModel):
             return None
         return validate_iana_timezone(val)
 
-    @field_validator("quiet_hours")
+    @field_validator("quiet_hours", "strict_hours")
     @classmethod
     def _validate_quiet_hours(cls, pair: tuple[int, int] | None) -> tuple[int, int] | None:
         if pair is None:
             return None
         start, end = pair
         if not (0 <= start <= 23 and 0 <= end <= 23):
-            raise ValueError("Quiet hours must be local hours between 0 and 23.")
+            raise ValueError("Hours must be local hours between 0 and 23.")
         return (start, end)
 
 

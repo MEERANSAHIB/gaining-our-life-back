@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeStatePlugin.class);
         registerPlugin(LapNotificationPlugin.class);
         registerPlugin(ScreenTimePlugin.class);
+        registerPlugin(FocusGuardPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

@@ -36,7 +36,11 @@ export interface NativeActionEvent {
 }
 
 interface NativeStatePlugin {
-  sync(payload: { lap: NativeLapSnapshot; prefs?: UserPrefs }): Promise<void>;
+  sync(payload: {
+    lap: NativeLapSnapshot;
+    prefs?: UserPrefs;
+    lastNextTimePlan?: string;
+  }): Promise<void>;
   clear(): Promise<void>;
   drainOutbox(): Promise<{ events: NativeOutboxItem[] }>;
   addListener(
@@ -57,9 +61,14 @@ export function syncNativeState(
   timer: TimerState,
   bestLapMs: number,
   prefs?: UserPrefs | null,
+  lastNextTimePlan?: string,
 ): void {
   if (!nativeStateAvailable()) return;
-  const payload: { lap: NativeLapSnapshot; prefs?: UserPrefs } = {
+  const payload: {
+    lap: NativeLapSnapshot;
+    prefs?: UserPrefs;
+    lastNextTimePlan?: string;
+  } = {
     lap: {
       isRunning: timer.is_running,
       lapStartMs: timer.current_lap_start_ms,
@@ -68,6 +77,7 @@ export function syncNativeState(
       urgesDefeated: timer.urges_defeated,
     },
     ...(prefs ? { prefs } : {}),
+    ...(lastNextTimePlan !== undefined ? { lastNextTimePlan } : {}),
   };
   const key = JSON.stringify(payload);
   if (key === lastSent) return;

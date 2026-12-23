@@ -51,8 +51,14 @@ public class NativeStatePlugin extends Plugin {
             NativeStore.savePrefsJson(getContext(), prefsObj.toString());
         }
 
+        String lastPlan = call.getString("lastNextTimePlan");
+        if (lastPlan != null) {
+            NativeStore.saveLastPlan(getContext(), lastPlan);
+        }
+
         LifebackWidgetProvider.refreshAll(getContext());
         LapNotificationHelper.refresh(getContext());
+        FocusGuardService.refreshConfigIfRunning(getContext());
         call.resolve();
     }
 

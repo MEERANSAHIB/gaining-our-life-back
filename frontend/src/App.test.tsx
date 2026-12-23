@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import App from './App';
 import { api, getAccessToken, setAccessToken } from './api/client';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
+import { BlockedAttemptsCard } from './components/BlockedAttemptsCard';
 import { ScreenTimeCard } from './components/ScreenTimeCard';
 
 describe('LifeBack App', () => {
@@ -115,5 +116,42 @@ describe('LifeBack App', () => {
     expect(await screen.findByText('Instagram')).toBeInTheDocument();
     expect(screen.getByText(/1h\/day/)).toBeInTheDocument();
     expect(screen.getByText(/45m\/day/)).toBeInTheDocument();
+  });
+
+  it('renders BlockedAttemptsCard hold rate from blocker urge events', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            id: '1',
+            at_ms: 1700000000000,
+            source: 'blocker',
+            outcome: 'defeated',
+            package: 'com.instagram.android',
+            client_event_id: null,
+          },
+          {
+            id: '2',
+            at_ms: 1700000100000,
+            source: 'blocker',
+            outcome: 'defeated',
+            package: 'com.instagram.android',
+            client_event_id: null,
+          },
+          {
+            id: '3',
+            at_ms: 1700000200000,
+            source: 'blocker',
+            outcome: 'gave_in',
+            package: 'com.instagram.android',
+            client_event_id: null,
+          },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    render(<BlockedAttemptsCard isAuthenticated={true} />);
+    expect(await screen.findByText('67%')).toBeInTheDocument();
+    expect(screen.getByText(/2 held \/ 1 opened/)).toBeInTheDocument();
   });
 });

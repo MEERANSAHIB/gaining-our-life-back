@@ -13,6 +13,7 @@ export interface UserPrefs {
   blocked_packages: string[];
   blocker_pause_seconds: number;
   blocker_unlock_minutes: number;
+  strict_hours?: [number, number] | null;
   notif_milestones: boolean;
   notif_risk_windows: boolean;
   notif_squad: boolean;

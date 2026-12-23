@@ -13,4 +13,7 @@
     <string name="widget_progress_default">0% of the 24-hour milestone</string>
     <string name="widget_urges_default">0 urges surfed</string>
     <string name="widget_wave_button">Ride the wave</string>
+
+    <!-- Focus Guard accessibility service (F2) -->
+    <string name="focus_guard_description">Detects only when apps you choose to block are opened during a detox lap so LifeBack can show a breathing pause. Never reads screen content.</string>
 </resources>

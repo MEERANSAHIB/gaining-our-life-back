@@ -55,6 +55,13 @@ async def test_settings_get_patch_and_validation(client: AsyncClient) -> None:
     bad_hours = await client.patch("/api/v1/settings", json={"quiet_hours": [25, 6]})
     assert bad_hours.status_code == 422
 
+    strict_ok = await client.patch("/api/v1/settings", json={"strict_hours": [22, 7]})
+    assert strict_ok.status_code == 200
+    assert strict_ok.json()["strict_hours"] == [22, 7]
+
+    strict_bad = await client.patch("/api/v1/settings", json={"strict_hours": [24, 7]})
+    assert strict_bad.status_code == 422
+
 
 async def test_timezone_aware_bucket_inference_and_lap_idempotency(client: AsyncClient) -> None:
     # 15:30 UTC == 21:00 IST (Evening) == 10:30 EST/11:30 EDT (Morning)

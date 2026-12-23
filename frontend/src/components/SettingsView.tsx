@@ -1,10 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  focusGuardAvailable,
+  getFocusGuardStatus,
+  refreshFocusGuardConfig,
+  type FocusGuardStatus,
+} from '../lib/native/focusGuard';
 import {
   fetchInstalledApps,
   screenTimeAvailable,
   type InstalledAppInfo,
 } from '../lib/native/screenTime';
 import type { AutoRelapseMode, ThemeMode, UserSettings, UserSettingsPatch } from '../types/detox';
+import { FocusGuardOnboarding } from './FocusGuardOnboarding';
 
 const DEFAULT_TRACKED_OPTIONS: { pkg: string; label: string }[] = [
   { pkg: 'com.instagram.android', label: 'Instagram' },
@@ -83,14 +91,46 @@ export function SettingsView({
   const [trackedPackages, setTrackedPackages] = useState<string[]>(
     settings?.tracked_packages ?? DEFAULT_TRACKED_OPTIONS.slice(0, 9).map((o) => o.pkg),
   );
+  const [blockerEnabled, setBlockerEnabled] = useState<boolean>(
+    settings?.blocker_enabled ?? false,
+  );
+  const [blockedPackages, setBlockedPackages] = useState<string[]>(
+    settings?.blocked_packages ?? [],
+  );
+  const [strictEnabled, setStrictEnabled] = useState<boolean>(Boolean(settings?.strict_hours));
+  const [strictStart, setStrictStart] = useState<number>(settings?.strict_hours?.[0] ?? 22);
+  const [strictEnd, setStrictEnd] = useState<number>(settings?.strict_hours?.[1] ?? 7);
+  const [guardStatus, setGuardStatus] = useState<FocusGuardStatus>({
+    enabled: false,
+    serviceActive: false,
+  });
   const [installedApps, setInstalledApps] = useState<InstalledAppInfo[]>([]);
 
-  useEffect(() => {
-    if (!screenTimeAvailable()) return;
-    void fetchInstalledApps().then((apps) => {
-      if (apps.length > 0) setInstalledApps(apps);
-    });
+  const checkGuardStatus = useCallback(async () => {
+    if (!focusGuardAvailable()) return;
+    setGuardStatus(await getFocusGuardStatus());
   }, []);
+
+  useEffect(() => {
+    if (screenTimeAvailable()) {
+      void fetchInstalledApps().then((apps) => {
+        if (apps.length > 0) setInstalledApps(apps);
+      });
+    }
+    void checkGuardStatus();
+  }, [checkGuardStatus]);
+
+  useEffect(() => {
+    if (!focusGuardAvailable()) return;
+    let cancelled = false;
+    const sub = CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive && !cancelled) void checkGuardStatus();
+    });
+    return () => {
+      cancelled = true;
+      void sub.then((h) => h.remove()).catch(() => undefined);
+    };
+  }, [checkGuardStatus]);
 
   useEffect(() => {
     if (!settings) return;
@@ -99,6 +139,13 @@ export function SettingsView({
     setGraceMinutes(settings.relapse_grace_minutes);
     setPauseSeconds(settings.blocker_pause_seconds);
     setUnlockMinutes(settings.blocker_unlock_minutes);
+    setBlockerEnabled(settings.blocker_enabled);
+    setBlockedPackages(settings.blocked_packages);
+    setStrictEnabled(Boolean(settings.strict_hours));
+    if (settings.strict_hours) {
+      setStrictStart(settings.strict_hours[0]);
+      setStrictEnd(settings.strict_hours[1]);
+    }
     setNotifMilestones(settings.notif_milestones);
     setNotifRiskWindows(settings.notif_risk_windows);
     setNotifSquad(settings.notif_squad);
@@ -110,6 +157,12 @@ export function SettingsView({
 
   const toggleTrackedPackage = (pkg: string): void => {
     setTrackedPackages((prev) =>
+      prev.includes(pkg) ? prev.filter((item) => item !== pkg) : [...prev, pkg],
+    );
+  };
+
+  const toggleBlockedPackage = (pkg: string): void => {
+    setBlockedPackages((prev) =>
       prev.includes(pkg) ? prev.filter((item) => item !== pkg) : [...prev, pkg],
     );
   };
@@ -126,8 +179,11 @@ export function SettingsView({
       timezone,
       auto_relapse: autoRelapse,
       relapse_grace_minutes: graceMinutes,
+      blocker_enabled: blockerEnabled,
+      blocked_packages: blockedPackages,
       blocker_pause_seconds: pauseSeconds,
       blocker_unlock_minutes: unlockMinutes,
+      strict_hours: strictEnabled ? [strictStart, strictEnd] : null,
       notif_milestones: notifMilestones,
       notif_risk_windows: notifRiskWindows,
       notif_squad: notifSquad,
@@ -135,6 +191,7 @@ export function SettingsView({
       lock_screen_timer: lockScreenTimer,
       tracked_packages: trackedPackages,
     });
+    void refreshFocusGuardConfig();
   };
 
   return (
@@ -273,7 +330,74 @@ export function SettingsView({
           </section>
 
           <section className="well p-5 sm:p-6 space-y-4">
-            <h3 className="text-lg font-semibold text-ink">Focus guard defaults</h3>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold text-ink">Focus guard</h3>
+                <p className="text-xs text-mute mt-0.5">
+                  Show a full-screen breathing pause before blocked apps open during a running lap.
+                </p>
+              </div>
+              {focusGuardAvailable() && (
+                <span
+                  className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${
+                    guardStatus.serviceActive && blockerEnabled
+                      ? 'border-lamp text-lamp-text'
+                      : 'border-line text-mute'
+                  }`}
+                >
+                  {guardStatus.serviceActive && blockerEnabled
+                    ? 'Active'
+                    : blockerEnabled
+                      ? 'Needs permission'
+                      : 'Off'}
+                </span>
+              )}
+            </div>
+
+            <label className="flex items-center justify-between gap-3 text-sm text-ink cursor-pointer">
+              <span>Enable Focus Guard app blocker</span>
+              <input
+                type="checkbox"
+                checked={blockerEnabled}
+                onChange={(e) => setBlockerEnabled(e.target.checked)}
+                className="w-4 h-4 accent-lamp"
+              />
+            </label>
+
+            {focusGuardAvailable() && blockerEnabled && !guardStatus.serviceActive && (
+              <FocusGuardOnboarding onRefresh={() => void checkGuardStatus()} />
+            )}
+
+            <div className="space-y-2">
+              <div className="text-sm font-medium text-ink">Blocked apps</div>
+              <div className="flex flex-wrap gap-2">
+                {(installedApps.length > 0
+                  ? installedApps.map((app) => ({ pkg: app.package, label: app.label }))
+                  : DEFAULT_TRACKED_OPTIONS
+                ).map((opt) => {
+                  const active = blockedPackages.includes(opt.pkg);
+                  return (
+                    <button
+                      key={opt.pkg}
+                      type="button"
+                      onClick={() => toggleBlockedPackage(opt.pkg)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                        active
+                          ? 'border-ember bg-surface text-ink'
+                          : 'border-line text-mute hover:border-faint'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-faint">
+                {blockedPackages.length} {blockedPackages.length === 1 ? 'app' : 'apps'} blocked
+                while a lap is running.
+              </p>
+            </div>
+
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <div className="flex items-center justify-between text-sm">
@@ -311,9 +435,56 @@ export function SettingsView({
                 />
               </div>
             </div>
-            <p className="text-xs text-faint">
-              Android app blocking controls activate when Focus Guard is added in P2.
-            </p>
+
+            <div className="pt-1 space-y-3">
+              <label className="flex items-center justify-between gap-3 text-sm text-ink cursor-pointer">
+                <span>Strict hours (hide &ldquo;Open anyway&rdquo;)</span>
+                <input
+                  type="checkbox"
+                  checked={strictEnabled}
+                  onChange={(e) => setStrictEnabled(e.target.checked)}
+                  className="w-4 h-4 accent-lamp"
+                />
+              </label>
+              {strictEnabled && (
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="strictStart" className="text-xs text-mute block mb-1">
+                      Strict start
+                    </label>
+                    <select
+                      id="strictStart"
+                      value={strictStart}
+                      onChange={(e) => setStrictStart(Number(e.target.value))}
+                      className="field w-full"
+                    >
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <option key={h} value={h}>
+                          {String(h).padStart(2, '0')}:00
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="strictEnd" className="text-xs text-mute block mb-1">
+                      Strict end
+                    </label>
+                    <select
+                      id="strictEnd"
+                      value={strictEnd}
+                      onChange={(e) => setStrictEnd(Number(e.target.value))}
+                      className="field w-full"
+                    >
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <option key={h} value={h}>
+                          {String(h).padStart(2, '0')}:00
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
           </section>
 
           <section className="well p-5 sm:p-6 space-y-4">

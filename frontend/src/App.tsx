@@ -227,11 +227,12 @@ export function App(): React.ReactElement {
       ? Math.min(100, (elapsedMs / (24 * 3600000)) * 100)
       : Math.min(100, (elapsedMs / maxPastLapMs) * 100);
 
-  // Android native store + widget + lock-screen timer: mirror lap state and prefs, handle actions.
+  // Android native store + widget + lock-screen timer + Focus Guard: mirror lap state and prefs.
+  const lastNextTimePlan = laps[0]?.next_time_plan || '';
   useEffect(() => {
-    syncNativeState(timer, maxPastLapMs, userSettings);
+    syncNativeState(timer, maxPastLapMs, userSettings, lastNextTimePlan);
     void refreshLapNotification(Boolean(userSettings?.lock_screen_timer));
-  }, [timer, maxPastLapMs, userSettings]);
+  }, [timer, maxPastLapMs, userSettings, lastNextTimePlan]);
 
   useEffect(() => {
     const offLegacy = onWidgetAction(() => setUrgeModalOpen(true));

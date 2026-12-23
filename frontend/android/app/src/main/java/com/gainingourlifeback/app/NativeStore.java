@@ -2,7 +2,11 @@ package com.gainingourlifeback.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import org.json.JSONObject;
 
 /**
  * Single SharedPreferences backing store for all native LifeBack components (P0 §2.3).
@@ -25,6 +29,8 @@ public final class NativeStore {
     public static final String KEY_URGES = "urges_defeated";
     public static final String KEY_PREFS_JSON = "prefs_json";
     public static final String KEY_OUTBOX_JSONL = "outbox_jsonl";
+    public static final String KEY_LAST_PLAN = "last_next_time_plan";
+    public static final String KEY_UNLOCK_MAP_JSON = "unlock_map_json";
 
     private static final Object OUTBOX_LOCK = new Object();
 
@@ -79,6 +85,41 @@ public final class NativeStore {
 
     public static String getPrefsJson(Context context) {
         return prefs(context).getString(KEY_PREFS_JSON, "{}");
+    }
+
+    public static void saveLastPlan(Context context, String plan) {
+        prefs(context).edit().putString(KEY_LAST_PLAN, plan == null ? "" : plan.trim()).apply();
+    }
+
+    public static String getLastPlan(Context context) {
+        return prefs(context).getString(KEY_LAST_PLAN, "");
+    }
+
+    public static Map<String, Long> getUnlockMap(Context context) {
+        Map<String, Long> out = new HashMap<>();
+        try {
+            JSONObject obj = new JSONObject(prefs(context).getString(KEY_UNLOCK_MAP_JSON, "{}"));
+            Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                long v = obj.optLong(k, 0L);
+                if (v > 0L) out.put(k, v);
+            }
+        } catch (Exception ignored) {
+            // Empty map fallback.
+        }
+        return out;
+    }
+
+    public static void setUnlockUntil(Context context, String pkg, long untilMs) {
+        if (pkg == null || pkg.isEmpty()) return;
+        try {
+            JSONObject obj = new JSONObject(prefs(context).getString(KEY_UNLOCK_MAP_JSON, "{}"));
+            obj.put(pkg, untilMs);
+            prefs(context).edit().putString(KEY_UNLOCK_MAP_JSON, obj.toString()).apply();
+        } catch (Exception ignored) {
+            // Ignore write errors.
+        }
     }
 
     public static void clearLap(Context context) {
