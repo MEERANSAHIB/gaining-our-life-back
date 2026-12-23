@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import AppError
 from app.models.detox import AiCoachReport, DetoxLap, DetoxTimer, ScreenTimeDaily, UrgeEvent
+from app.models.push import PushDevice, ScheduledNotification
 from app.models.user import UserSettings
 from app.schemas.detox import (
     AnalyticsSummaryOut,
@@ -539,6 +540,8 @@ async def reset_account_data(db: AsyncSession, user_id: uuid.UUID) -> DetoxTimer
     await db.execute(delete(DetoxLap).where(DetoxLap.user_id == user_id))
     await db.execute(delete(UrgeEvent).where(UrgeEvent.user_id == user_id))
     await db.execute(delete(ScreenTimeDaily).where(ScreenTimeDaily.user_id == user_id))
+    await db.execute(delete(ScheduledNotification).where(ScheduledNotification.user_id == user_id))
+    await db.execute(delete(PushDevice).where(PushDevice.user_id == user_id))
     await db.execute(delete(AiCoachReport).where(AiCoachReport.user_id == user_id))
     await db.execute(delete(UserSettings).where(UserSettings.user_id == user_id))
     timer = await get_or_create_timer(db, user_id)

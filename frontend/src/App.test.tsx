@@ -6,6 +6,7 @@ import { api, getAccessToken, setAccessToken } from './api/client';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { BlockedAttemptsCard } from './components/BlockedAttemptsCard';
 import { ScreenTimeCard } from './components/ScreenTimeCard';
+import { computeUpcomingMilestones } from './lib/notifications';
 
 describe('LifeBack App', () => {
   beforeEach(() => {
@@ -153,5 +154,13 @@ describe('LifeBack App', () => {
     render(<BlockedAttemptsCard isAuthenticated={true} />);
     expect(await screen.findByText('67%')).toBeInTheDocument();
     expect(screen.getByText(/2 held \/ 1 opened/)).toBeInTheDocument();
+  });
+
+  it('computes next 3 upcoming milestone notifications from lapStartMs', () => {
+    const start = 1_000_000;
+    const after30h = start + 30 * 3_600_000;
+    const upcoming = computeUpcomingMilestones(start, true, after30h, 3);
+    expect(upcoming.map((m) => m.id)).toEqual(['m2', 'm3', 'm4']);
+    expect(computeUpcomingMilestones(start, false, after30h)).toEqual([]);
   });
 });

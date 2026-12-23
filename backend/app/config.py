@@ -74,6 +74,13 @@ class Settings(BaseSettings):
     app_min_supported_version_code: int = Field(default=1, ge=1)
     app_download_url: str = "https://github.com/MEERANSAHIB/gaining-our-life-back/releases/latest"
 
+    # Push Notifications & Cron Tick (F4)
+    cron_secret: str = ""
+    fcm_service_account_json: str = ""
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:admin@lifeback.local"
+
     @property
     def cors_origins_list(self) -> list[str]:
         origins = {o.strip().rstrip("/") for o in self.backend_cors_origins.split(",") if o.strip()}

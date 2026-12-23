@@ -15,8 +15,10 @@ from app.routers import (
     app_version,
     auth,
     health,
+    internal,
     jobs,
     laps,
+    push,
     screen_time,
     timer,
     urges,
@@ -66,6 +68,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_router.router, prefix="/api/v1")
     app.include_router(urges.router, prefix="/api/v1")
     app.include_router(screen_time.router, prefix="/api/v1")
+    app.include_router(push.router, prefix="/api/v1")
+    app.include_router(internal.router, prefix="/api/v1")
     app.include_router(app_version.router, prefix="/api/v1")
 
     return app
