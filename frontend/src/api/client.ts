@@ -402,6 +402,16 @@ export const api = {
     });
   },
 
+  getRiskProfile(): Promise<{
+    model_version: string;
+    heatmap: number[];
+    top_windows: { bin: number; label: string; score: number }[];
+    metrics: { cold_start?: boolean; n_laps?: number; min_laps_required?: number };
+    computed_at: string;
+  }> {
+    return request('/insights/risk');
+  },
+
   listLaps(): Promise<LapRecord[]> {
     return request<LapRecord[]>('/laps');
   },

@@ -7,6 +7,7 @@ import {
 } from '../lib/constants';
 import { SafeMarkdown } from '../lib/markdown';
 import { BlockedAttemptsCard } from './BlockedAttemptsCard';
+import { RiskHeatmap } from './RiskHeatmap';
 import { ScreenTimeCard } from './ScreenTimeCard';
 import type { AiCoachResponse, LapRecord, TimerState, UsageSummary } from '../types/detox';
 
@@ -212,6 +213,7 @@ export function AnalyticsView({
 
       <ScreenTimeCard isAuthenticated={isAuthenticated} onOpenAuth={onOpenAuth} />
       <BlockedAttemptsCard isAuthenticated={isAuthenticated} />
+      <RiskHeatmap isAuthenticated={isAuthenticated} />
 
       <section className="rule-top pt-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">

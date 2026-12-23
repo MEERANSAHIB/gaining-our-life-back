@@ -1,9 +1,12 @@
 """Export all ORM models for Alembic metadata discovery."""
 
 from app.database import Base
+from app.models.coach import CoachConversation, CoachMemory, CoachMessage
 from app.models.detox import AiCoachReport, DetoxLap, DetoxTimer, ScreenTimeDaily, UrgeEvent
+from app.models.journal import JournalEntry
 from app.models.ops import BackgroundJob, CacheEntry, RateLimitWindow, UsageEvent
 from app.models.push import PushDevice, ScheduledNotification
+from app.models.risk import RiskProfile
 from app.models.share import ShareLink
 from app.models.squads import Squad, SquadEvent, SquadMember
 from app.models.user import RefreshToken, User, UserSettings
@@ -28,4 +31,9 @@ __all__ = [
     "SquadMember",
     "SquadEvent",
     "ShareLink",
+    "JournalEntry",
+    "RiskProfile",
+    "CoachMemory",
+    "CoachConversation",
+    "CoachMessage",
 ]

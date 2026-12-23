@@ -16,8 +16,11 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import AppError
+from app.models.coach import CoachConversation, CoachMemory, CoachMessage
 from app.models.detox import AiCoachReport, DetoxLap, DetoxTimer, ScreenTimeDaily, UrgeEvent
+from app.models.journal import JournalEntry
 from app.models.push import PushDevice, ScheduledNotification
+from app.models.risk import RiskProfile
 from app.models.share import ShareLink
 from app.models.user import UserSettings
 from app.schemas.detox import (
@@ -544,6 +547,11 @@ async def reset_account_data(db: AsyncSession, user_id: uuid.UUID) -> DetoxTimer
     await db.execute(delete(ScheduledNotification).where(ScheduledNotification.user_id == user_id))
     await db.execute(delete(PushDevice).where(PushDevice.user_id == user_id))
     await db.execute(delete(ShareLink).where(ShareLink.user_id == user_id))
+    await db.execute(delete(JournalEntry).where(JournalEntry.user_id == user_id))
+    await db.execute(delete(RiskProfile).where(RiskProfile.user_id == user_id))
+    await db.execute(delete(CoachMessage).where(CoachMessage.user_id == user_id))
+    await db.execute(delete(CoachConversation).where(CoachConversation.user_id == user_id))
+    await db.execute(delete(CoachMemory).where(CoachMemory.user_id == user_id))
     await db.execute(delete(AiCoachReport).where(AiCoachReport.user_id == user_id))
     await db.execute(delete(UserSettings).where(UserSettings.user_id == user_id))
     timer = await get_or_create_timer(db, user_id)

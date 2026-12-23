@@ -7,6 +7,8 @@ import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { BlockedAttemptsCard } from './components/BlockedAttemptsCard';
 import { ScreenTimeCard } from './components/ScreenTimeCard';
 import { computeUpcomingMilestones } from './lib/notifications';
+import { hasCrisisKeywords } from './lib/crisisCheck';
+import { createSseParser } from './lib/sse';
 
 describe('LifeBack App', () => {
   beforeEach(() => {
@@ -172,5 +174,20 @@ describe('LifeBack App', () => {
     const squadTabs = await screen.findAllByRole('tab', { name: /Squad/i });
     fireEvent.click(squadTabs[0]);
     expect(await screen.findByRole('heading', { level: 2, name: 'Squad' })).toBeInTheDocument();
+  });
+
+  it('detects crisis keywords offline and parses split SSE chunks', () => {
+    expect(hasCrisisKeywords('I feel like I want to end my life')).toBe(true);
+    expect(hasCrisisKeywords('Great day staying off Instagram')).toBe(false);
+
+    const events: { event: string; data: string }[] = [];
+    const feed = createSseParser((ev) => events.push(ev));
+    feed('event: del');
+    feed('ta\ndata: {"text":"hi"}\n\n');
+    feed('event: done\ndata: {"ok":true}\n\n');
+    expect(events).toEqual([
+      { event: 'delta', data: '{"text":"hi"}' },
+      { event: 'done', data: '{"ok":true}' },
+    ]);
   });
 });
