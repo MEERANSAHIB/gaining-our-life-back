@@ -9,6 +9,7 @@ import { JournalView } from './components/JournalView';
 import { LapAdjustSection } from './components/LapAdjustSection';
 import { RelapseModal } from './components/RelapseModal';
 import { SettingsView } from './components/SettingsView';
+import { SquadView } from './components/SquadView';
 import { UrgeSurferModal } from './components/UrgeSurferModal';
 import {
   createIdleTimer,
@@ -715,6 +716,15 @@ export function App(): React.ReactElement {
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === 'squad'}
+              onClick={() => setActiveTab('squad')}
+              className={`tab ${activeTab === 'squad' ? 'is-active' : ''}`}
+            >
+              Squad
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeTab === 'settings'}
               onClick={() => setActiveTab('settings')}
               className={`tab inline-flex items-center gap-1.5 ${activeTab === 'settings' ? 'is-active' : ''}`}
@@ -868,6 +878,16 @@ export function App(): React.ReactElement {
           />
         )}
 
+        {activeTab === 'squad' && (
+          <SquadView
+            isAuthenticated={Boolean(user)}
+            currentUserId={user?.id ?? null}
+            nowMs={nowMs}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onToast={showToast}
+          />
+        )}
+
         {activeTab === 'settings' && (
           <SettingsView
             isAuthenticated={Boolean(user)}
@@ -892,7 +912,7 @@ export function App(): React.ReactElement {
       </footer>
 
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-ground/95 backdrop-blur-lg border-t border-line pb-safe" aria-label="Sections">
-        <div className="grid grid-cols-4 h-16 max-w-lg mx-auto px-2">
+        <div className="grid grid-cols-5 h-16 max-w-lg mx-auto px-1">
           <button
             type="button"
             onClick={() => setActiveTab('stopwatch')}
@@ -913,6 +933,13 @@ export function App(): React.ReactElement {
             className={`navbtn ${activeTab === 'journal' ? 'is-active' : ''}`}
           >
             <span>Journal</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('squad')}
+            className={`navbtn ${activeTab === 'squad' ? 'is-active' : ''}`}
+          >
+            <span>Squad</span>
           </button>
           <button
             type="button"

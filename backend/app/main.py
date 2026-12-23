@@ -20,6 +20,8 @@ from app.routers import (
     laps,
     push,
     screen_time,
+    share,
+    squads,
     timer,
     urges,
     usage,
@@ -69,6 +71,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(urges.router, prefix="/api/v1")
     app.include_router(screen_time.router, prefix="/api/v1")
     app.include_router(push.router, prefix="/api/v1")
+    app.include_router(squads.router, prefix="/api/v1")
+    app.include_router(share.api_router, prefix="/api/v1")
+    app.include_router(share.public_router)
     app.include_router(internal.router, prefix="/api/v1")
     app.include_router(app_version.router, prefix="/api/v1")
 

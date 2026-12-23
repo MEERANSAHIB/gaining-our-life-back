@@ -2,11 +2,16 @@ import type {
   AiCoachResponse,
   AppVersionInfo,
   AuthTokenResponse,
+  CheerPreset,
   CreateLapInput,
   LapRecord,
   ScreenTimeDayItem,
   ScreenTimeRange,
   ScreenTimeSummary,
+  ShareLevel,
+  SquadEventItem,
+  SquadStatus,
+  SquadSummary,
   TimerState,
   UrgeBatchResult,
   UrgeEvent,
@@ -332,6 +337,69 @@ export const api = {
 
   getScreenTimeSummary(range: ScreenTimeRange = '7d'): Promise<ScreenTimeSummary> {
     return request<ScreenTimeSummary>(`/screen-time/summary?range=${range}`);
+  },
+
+  listSquads(): Promise<SquadSummary[]> {
+    return request<SquadSummary[]>('/squads');
+  },
+
+  createSquad(name: string): Promise<SquadSummary> {
+    return request<SquadSummary>('/squads', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  joinSquad(code: string): Promise<SquadSummary> {
+    return request<SquadSummary>('/squads/join', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  getSquadStatus(squadId: string): Promise<SquadStatus> {
+    return request<SquadStatus>(`/squads/${encodeURIComponent(squadId)}/status`);
+  },
+
+  getSquadFeed(squadId: string): Promise<SquadEventItem[]> {
+    return request<SquadEventItem[]>(`/squads/${encodeURIComponent(squadId)}/feed`);
+  },
+
+  cheerSquadMember(squadId: string, toUserId: string, preset: CheerPreset): Promise<void> {
+    return request<void>(`/squads/${encodeURIComponent(squadId)}/cheer`, {
+      method: 'POST',
+      body: JSON.stringify({ to_user_id: toUserId, preset }),
+    });
+  },
+
+  nudgeSquadMember(squadId: string, toUserId: string): Promise<void> {
+    return request<void>(`/squads/${encodeURIComponent(squadId)}/nudge`, {
+      method: 'POST',
+      body: JSON.stringify({ to_user_id: toUserId }),
+    });
+  },
+
+  updateMySquadPrefs(squadId: string, shareLevel: ShareLevel): Promise<void> {
+    return request<void>(`/squads/${encodeURIComponent(squadId)}/me`, {
+      method: 'PATCH',
+      body: JSON.stringify({ share_level: shareLevel }),
+    });
+  },
+
+  leaveSquad(squadId: string): Promise<void> {
+    return request<void>(`/squads/${encodeURIComponent(squadId)}/leave`, { method: 'POST' });
+  },
+
+  createShareLink(payload: {
+    kind: 'milestone' | 'lap';
+    lap_id?: string;
+    milestone_hours?: number;
+    label?: string;
+  }): Promise<{ token: string; url: string; kind: string }> {
+    return request('/share-links', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   listLaps(): Promise<LapRecord[]> {

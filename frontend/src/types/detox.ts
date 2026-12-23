@@ -1,6 +1,6 @@
 export type ThemeMode = 'auto' | 'day' | 'night';
 export type DayPart = 'morning' | 'afternoon' | 'evening' | 'night';
-export type ActiveTab = 'stopwatch' | 'analytics' | 'journal' | 'settings';
+export type ActiveTab = 'stopwatch' | 'analytics' | 'journal' | 'squad' | 'settings';
 export type AutoRelapseMode = 'off' | 'ask' | 'auto';
 export type UrgeSource = 'manual' | 'widget' | 'blocker' | 'notification';
 export type UrgeOutcome = 'defeated' | 'gave_in' | 'dismissed';
@@ -93,6 +93,52 @@ export interface RelapsePrefill {
   platform?: string;
   relapsedAtMs?: number;
   source?: 'manual' | 'detected';
+}
+
+export type ShareLevel = 'time' | 'relapses' | 'urges';
+export type CheerPreset = 'Proud of you' | 'Keep going' | "You've got this" | 'One more hour';
+
+export interface SquadSummary {
+  id: string;
+  name: string;
+  invite_code: string;
+  invite_url: string;
+  role: string;
+  share_level: ShareLevel;
+  member_count: number;
+  streak_days: number;
+  created_at: string;
+}
+
+export interface SquadMemberStatus {
+  user_id: string;
+  display_name: string;
+  avatar_url: string | null;
+  role: string;
+  share_level: ShareLevel;
+  is_running: boolean;
+  current_lap_start_ms: number | null;
+  accumulated_ms: number;
+  relapses_today?: number | null;
+  urges_defeated?: number | null;
+}
+
+export interface SquadStatus {
+  id: string;
+  name: string;
+  invite_code: string;
+  invite_url: string;
+  streak_days: number;
+  members: SquadMemberStatus[];
+}
+
+export interface SquadEventItem {
+  id: string;
+  kind: string;
+  actor_name: string;
+  target_name: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface UserProfile {

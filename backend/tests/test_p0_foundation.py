@@ -192,6 +192,7 @@ def test_system_session_allowlist() -> None:
         "tick.py",
         "squad_service.py",
         "risk_service.py",
+        "share.py",
     }
     app_root = Path(__file__).resolve().parents[1] / "app"
     offenders: list[str] = []

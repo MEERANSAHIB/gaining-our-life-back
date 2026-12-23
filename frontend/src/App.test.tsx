@@ -163,4 +163,14 @@ describe('LifeBack App', () => {
     expect(upcoming.map((m) => m.id)).toEqual(['m2', 'm3', 'm4']);
     expect(computeUpcomingMilestones(start, false, after30h)).toEqual([]);
   });
+
+  it('opens Squad tab cleanly for signed-out guests', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ detail: 'Unauthorized' }), { status: 401 }),
+    );
+    render(<App />);
+    const squadTabs = await screen.findAllByRole('tab', { name: /Squad/i });
+    fireEvent.click(squadTabs[0]);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Squad' })).toBeInTheDocument();
+  });
 });
