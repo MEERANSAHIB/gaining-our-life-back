@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""
     log_level: str = "INFO"
 
+    # Android App Versioning (P0 §2.4)
+    app_latest_version_code: int = Field(default=1, ge=1)
+    app_min_supported_version_code: int = Field(default=1, ge=1)
+    app_download_url: str = "https://github.com/MEERANSAHIB/gaining-our-life-back/releases/latest"
+
     @property
     def cors_origins_list(self) -> list[str]:
         origins = {o.strip().rstrip("/") for o in self.backend_cors_origins.split(",") if o.strip()}

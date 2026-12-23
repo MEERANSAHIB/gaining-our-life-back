@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import App from './App';
 import { api, getAccessToken, setAccessToken } from './api/client';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 
 describe('LifeBack App', () => {
   beforeEach(() => {
@@ -64,5 +65,30 @@ describe('LifeBack App', () => {
     expect(restored?.user.email).toBe('user@example.com');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/auth/me');
+  });
+
+  it('opens Settings tab and renders update banner when newer build exists', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ detail: 'Unauthorized' }), { status: 401 }),
+    );
+    render(<App />);
+    const settingsTabs = await screen.findAllByRole('tab', { name: /Settings/i });
+    fireEvent.click(settingsTabs[0]);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
+
+    render(
+      <AppUpdateBanner
+        status={{
+          state: 'update',
+          currentVersionCode: 1,
+          info: {
+            latest_version_code: 2,
+            min_supported_version_code: 1,
+            download_url: 'https://github.com/MEERANSAHIB/gaining-our-life-back/releases/latest',
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText(/New app version available/i)).toBeInTheDocument();
   });
 });

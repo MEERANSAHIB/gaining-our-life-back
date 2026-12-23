@@ -1,0 +1,21 @@
+# LifeBack Feature Plan v3 — Decisions Log
+
+Running record of engineering and product decisions made during implementation. Every choice keeps the stack at **$0** (Vercel Hobby, Render Free, Neon Free, Gemini free tier, Firebase Spark, GitHub Actions).
+
+| Date | Area | Decision | Rationale | Cost |
+|---|---|---|---|---|
+| 2026-12-23 | P0 §2.1 | Default `users.timezone` to `Asia/Kolkata` and retroactively re-bucket existing laps using IST in migration `0003`. | Fixes existing UTC bucketing bug where 9pm IST relapses were filed as Afternoon. Frontend auto-updates timezone from browser `Intl.DateTimeFormat` when different. | $0 |
+| 2026-12-23 | P0 §2.1 | Add `tzdata>=2024.1` to `backend/requirements.txt`. | Windows Python and slim Linux Docker images omit IANA tzdata files; stdlib `ZoneInfo("Asia/Kolkata")` fails without it. | $0 |
+| 2026-12-23 | P0 §2.1 | Duplicate `quiet_hours` range validation on `SettingsPatchRequest` (not only `UserPrefs`). | Returns clean HTTP `422` at request validation boundary instead of raising an unhandled `ValidationError` inside `settings_service`. | $0 |
+| 2026-12-23 | P0 §2.2 | Add `detox_laps.client_event_id` (nullable, unique per user) alongside `urge_events.client_event_id`. | Guarantees idempotent relapse ingestion for native outbox drains (F1/F2) and offline sync (F8) without needing a second backfill migration. | $0 |
+| 2026-12-23 | P0 §2.2b | Use transaction-local `app.system_task = 'on'` permissive RLS policy via `database.system_session()` instead of `SECURITY DEFINER`. | `0002_security_rls` applies `FORCE ROW LEVEL SECURITY`, which still restricts table owners and `SECURITY DEFINER` functions; Neon Free does not allow `BYPASSRLS` on project roles. Guarded by automated allow-list test (`test_system_session_allowlist`). | $0 |
+| 2026-12-23 | P0 §2.3 | Keep `LifebackWidgetPlugin` working alongside new `NativeStatePlugin`, both backed by `NativeStore` (`lifeback_native` prefs with one-time migration from `lifeback_widget`). | Preserves compatibility with older APKs while giving F1/F2/F9 one shared store and a JSON-lines outbox (`OutboxCodec`) that never holds auth tokens. | $0 |
+| 2026-12-23 | P0 §2.4 | Keep `app_download_url` pointing to GitHub Releases (`latest`) until F12 tag-based release workflow exists. | Free distribution with zero Play Console cost. | $0 |
+| 2026-12-23 | P1 §17.1 | Default `auto_relapse` to `"ask"` (`relapse_grace_minutes = 3`). | Avoids falsely ending a user's lap on accidental taps or short utility opens while still catching real slips. | $0 |
+| 2026-12-23 | P1 F1 | Store daily screen-time aggregates only (`screen_time_daily`) and filter strictly to `tracked_packages` on device. | Protects privacy, satisfies Play disclosure expectations, and keeps Neon Free storage tiny (~3,650 rows/year/user). | $0 |
+| 2026-12-23 | P1 F1 | Use `<queries>` with specific default social packages + `MAIN`/`LAUNCHER` intent filter instead of `QUERY_ALL_PACKAGES`. | Complies with Android 11+ package visibility and Google Play policy without requesting restricted broad package access. | $0 |
+| 2026-12-23 | P1 F1 | Track `detox_laps.source` (`manual` vs `detected`) in migration `0005_screen_time`. | Keeps analytics able to distinguish auto-detected relapses from manual reflections. | $0 |
+| 2026-12-23 | P1 F9 | Implement lock-screen lap timer using a standard ongoing `NotificationCompat` chronometer (no foreground service). | Zero continuous CPU/battery cost, no foreground-service permission friction; day count refreshed via existing widget day-rollover alarm and on app sync. | $0 |
+| 2026-12-23 | F4 / §15.2 (planned) | When building F4, run cron tick every 15 min (or 06:00–24:00 IST) with in-memory `next_due_at` guard on Render's single worker. | Prevents idle 15-min ticks from exhausting Neon Free's compute allowance while keeping Render Free within 750h/month. | $0 |
+| 2026-12-23 | F12 (planned) | Stay on sideloaded signed APKs via GitHub Releases for now (defer optional $25 Play Console fee). | User constraint: keep everything at $0. | $0 |
+| 2026-12-23 | Git | Keep commits on stacked feature branches (`feat/p0-foundation`, `feat/p1-know`, ...) without merging to `main` or committing unrelated untracked workspace files. | Safe review history; user approves merges to `main`. | $0 |

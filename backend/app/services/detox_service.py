@@ -9,13 +9,15 @@ import uuid
 from collections import Counter
 from datetime import UTC, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from fastapi import status
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import AppError
-from app.models.detox import AiCoachReport, DetoxLap, DetoxTimer
+from app.models.detox import AiCoachReport, DetoxLap, DetoxTimer, UrgeEvent
+from app.models.user import UserSettings
 from app.schemas.detox import (
     AnalyticsSummaryOut,
     BucketStat,
@@ -24,7 +26,9 @@ from app.schemas.detox import (
     LapCreateRequest,
     MilestoneStat,
     NamedCountStat,
+    UrgeEventCreateRequest,
 )
+from app.services.settings_service import DEFAULT_TIMEZONE, get_user_timezone
 
 BUCKET_META = [
     ("Morning", "Morning (6am to 12pm)"),
@@ -58,8 +62,9 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def infer_time_bucket(epoch_ms: int) -> str:
-    dt = datetime.fromtimestamp(epoch_ms / 1000.0, tz=UTC)
+def infer_time_bucket(epoch_ms: int, tz: ZoneInfo | None = None) -> str:
+    zone = tz or ZoneInfo(DEFAULT_TIMEZONE)
+    dt = datetime.fromtimestamp(epoch_ms / 1000.0, tz=zone)
     hour = dt.hour
     if 6 <= hour < 12:
         return "Morning"
@@ -132,12 +137,111 @@ async def backdate_timer(db: AsyncSession, user_id: uuid.UUID, start_time_ms: in
     return timer
 
 
-async def increment_urge_defeated(db: AsyncSession, user_id: uuid.UUID) -> DetoxTimer:
+async def increment_urge_defeated(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    source: str = "manual",
+    at_ms: int | None = None,
+    client_event_id: uuid.UUID | None = None,
+    package: str | None = None,
+) -> DetoxTimer:
     timer = await get_or_create_timer(db, user_id)
+    if client_event_id is not None:
+        existing = (
+            await db.execute(
+                select(UrgeEvent.id).where(UrgeEvent.client_event_id == client_event_id)
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            return timer
+
+    event = UrgeEvent(
+        user_id=user_id,
+        at_ms=at_ms if at_ms is not None else _now_ms(),
+        source=source[:20],
+        outcome="defeated",
+        package=package.strip()[:120] if package else None,
+        client_event_id=client_event_id,
+    )
+    db.add(event)
     timer.urges_defeated = (timer.urges_defeated or 0) + 1
     await db.commit()
     await db.refresh(timer)
     return timer
+
+
+async def list_urge_events(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    from_ms: int | None = None,
+    to_ms: int | None = None,
+) -> list[UrgeEvent]:
+    stmt = select(UrgeEvent).where(UrgeEvent.user_id == user_id)
+    if from_ms is not None:
+        stmt = stmt.where(UrgeEvent.at_ms >= from_ms)
+    if to_ms is not None:
+        stmt = stmt.where(UrgeEvent.at_ms <= to_ms)
+    stmt = stmt.order_by(UrgeEvent.at_ms.desc())
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def record_urge_batch(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    events: list[UrgeEventCreateRequest],
+) -> tuple[int, int, int]:
+    """Idempotently ingest urge events (e.g. from the Android native outbox)."""
+    candidate_ids = [ev.client_event_id for ev in events if ev.client_event_id is not None]
+    existing_ids: set[uuid.UUID] = set()
+    if candidate_ids:
+        existing_ids = {
+            cid
+            for cid in (
+                await db.execute(
+                    select(UrgeEvent.client_event_id).where(
+                        UrgeEvent.client_event_id.in_(candidate_ids)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+            if cid is not None
+        }
+
+    inserted = 0
+    skipped = 0
+    defeated_added = 0
+    seen_in_batch: set[uuid.UUID] = set()
+
+    for ev in events:
+        if ev.client_event_id is not None:
+            if ev.client_event_id in existing_ids or ev.client_event_id in seen_in_batch:
+                skipped += 1
+                continue
+            seen_in_batch.add(ev.client_event_id)
+
+        db.add(
+            UrgeEvent(
+                user_id=user_id,
+                at_ms=ev.at_ms,
+                source=ev.source[:20],
+                outcome=ev.outcome[:20],
+                package=ev.package.strip()[:120] if ev.package else None,
+                client_event_id=ev.client_event_id,
+            )
+        )
+        inserted += 1
+        if ev.outcome == "defeated":
+            defeated_added += 1
+
+    timer = await get_or_create_timer(db, user_id)
+    if defeated_added > 0:
+        timer.urges_defeated = (timer.urges_defeated or 0) + defeated_added
+
+    await db.commit()
+    await db.refresh(timer)
+    return inserted, skipped, timer.urges_defeated
 
 
 async def list_laps(
@@ -200,11 +304,25 @@ async def create_relapse_lap(
     payload: LapCreateRequest,
 ) -> tuple[DetoxLap, DetoxTimer]:
     now = _now_ms()
+    if payload.client_event_id is not None:
+        dup = (
+            await db.execute(
+                select(DetoxLap).where(
+                    DetoxLap.user_id == user_id,
+                    DetoxLap.client_event_id == payload.client_event_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if dup is not None:
+            timer = await get_or_create_timer(db, user_id)
+            return dup, timer
+
+    tz = await get_user_timezone(db, user_id)
     triggers = [t.strip()[:60] for t in payload.triggers if t.strip()][:12] or ["Unspecified"]
     bucket = (
         payload.time_of_day_bucket
         if payload.time_of_day_bucket in VALID_BUCKETS
-        else infer_time_bucket(payload.relapsed_at_ms)
+        else infer_time_bucket(payload.relapsed_at_ms, tz)
     )
     hours_avoided = Decimal(str(round(payload.duration_ms / 3_600_000.0, 2)))
 
@@ -222,6 +340,7 @@ async def create_relapse_lap(
 
     lap = DetoxLap(
         user_id=user_id,
+        client_event_id=payload.client_event_id,
         duration_ms=payload.duration_ms,
         hours_avoided=hours_avoided,
         started_at_ms=payload.started_at_ms,
@@ -283,6 +402,7 @@ async def import_backup(
     imported = 0
     skipped = 0
     now = _now_ms()
+    tz = await get_user_timezone(db, user_id)
 
     for raw in payload.laps:
         relapsed_val = _coerce_int(raw.get("relapsedAtMs") or raw.get("relapsed_at_ms"), now)
@@ -296,7 +416,7 @@ async def import_backup(
             raw.get("startedAtMs") or raw.get("started_at_ms"), max(0, relapsed_val - dur)
         )
         raw_bucket = str(raw.get("timeOfDayBucket") or raw.get("time_of_day_bucket") or "")
-        bucket = raw_bucket if raw_bucket in VALID_BUCKETS else infer_time_bucket(relapsed_val)
+        bucket = raw_bucket if raw_bucket in VALID_BUCKETS else infer_time_bucket(relapsed_val, tz)
 
         raw_triggers = raw.get("triggers")
         triggers = (
@@ -414,9 +534,11 @@ async def insert_demo_laps(db: AsyncSession, user_id: uuid.UUID) -> int:
 
 
 async def reset_account_data(db: AsyncSession, user_id: uuid.UUID) -> DetoxTimer:
-    """Two-tap clean slate reset for laps, AI reports, and idle timer."""
+    """Two-tap clean slate reset for laps, urge events, settings, AI reports, and idle timer."""
     await db.execute(delete(DetoxLap).where(DetoxLap.user_id == user_id))
+    await db.execute(delete(UrgeEvent).where(UrgeEvent.user_id == user_id))
     await db.execute(delete(AiCoachReport).where(AiCoachReport.user_id == user_id))
+    await db.execute(delete(UserSettings).where(UserSettings.user_id == user_id))
     timer = await get_or_create_timer(db, user_id)
     timer.is_running = False
     timer.current_lap_start_ms = None

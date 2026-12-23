@@ -8,8 +8,9 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Local plugin backing the home-screen widget; must be registered before super.onCreate.
+        // Local native plugins; must be registered before super.onCreate.
         registerPlugin(LifebackWidgetPlugin.class);
+        registerPlugin(NativeStatePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

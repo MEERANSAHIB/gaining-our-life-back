@@ -1,11 +1,14 @@
+import { App as CapApp } from '@capacitor/app';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, onColdStartChange, setAccessToken, warmUpBackend } from './api/client';
 import { AnalyticsView } from './components/AnalyticsView';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { AuthModal } from './components/AuthModal';
 import { BackupModal } from './components/BackupModal';
 import { JournalView } from './components/JournalView';
 import { LapAdjustSection } from './components/LapAdjustSection';
 import { RelapseModal } from './components/RelapseModal';
+import { SettingsView } from './components/SettingsView';
 import { UrgeSurferModal } from './components/UrgeSurferModal';
 import {
   createIdleTimer,
@@ -15,8 +18,11 @@ import {
   getElapsedMs,
   getSampleLaps,
 } from './lib/constants';
+import { checkAppVersion, type VersionCheckStatus } from './lib/native/appVersion';
+import { drainNativeOutbox } from './lib/native/nativeOutbox';
+import { onNativeAction, syncNativeState } from './lib/native/nativeState';
 import { onNativeGoogleReturn } from './lib/nativeAuth';
-import { onWidgetAction, syncWidget } from './lib/nativeWidget';
+import { onWidgetAction } from './lib/nativeWidget';
 import type {
   ActiveTab,
   CreateLapInput,
@@ -25,6 +31,8 @@ import type {
   TimerState,
   UsageSummary,
   UserProfile,
+  UserSettings,
+  UserSettingsPatch,
 } from './types/detox';
 
 const THEME_LABELS: Record<ThemeMode, string> = {
@@ -68,6 +76,9 @@ export function App(): React.ReactElement {
   const [timer, setTimer] = useState<TimerState>(createIdleTimer);
   const [laps, setLaps] = useState<LapRecord[]>([]);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [userSettings, setUserSettings] = useState<UserSettings | null>(null);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [versionStatus, setVersionStatus] = useState<VersionCheckStatus>({ state: 'ok' });
   const [activeTab, setActiveTab] = useState<ActiveTab>('stopwatch');
   const [themeMode, setThemeMode] = useState<ThemeMode>('auto');
   const [syncStatus, setSyncStatus] = useState<'local' | 'syncing' | 'synced'>('local');
@@ -126,14 +137,29 @@ export function App(): React.ReactElement {
 
     setSyncStatus('syncing');
     try {
-      const [remoteTimer, remoteLaps, remoteUsage] = await Promise.all([
+      const [remoteTimer, remoteLaps, remoteUsage, remoteSettings] = await Promise.all([
         api.getTimer(),
         api.listLaps(),
         api.getUsageMe().catch(() => null),
+        api.getSettings().catch(() => null),
       ]);
       setTimer(remoteTimer);
       setLaps(remoteLaps);
       setUsage(remoteUsage);
+      if (remoteSettings) {
+        setUserSettings(remoteSettings);
+        const browserTz =
+          typeof Intl !== 'undefined'
+            ? Intl.DateTimeFormat().resolvedOptions().timeZone
+            : '';
+        if (browserTz && browserTz !== remoteSettings.timezone) {
+          void api
+            .updateSettings({ timezone: browserTz })
+            .then((updated) => setUserSettings(updated))
+            .catch(() => undefined);
+        }
+      }
+      void drainNativeOutbox().catch(() => undefined);
       writeUserCache(profile.id, remoteTimer, remoteLaps);
       setSyncStatus('synced');
     } catch {
@@ -143,6 +169,7 @@ export function App(): React.ReactElement {
 
   useEffect(() => {
     void warmUpBackend();
+    void checkAppVersion().then(setVersionStatus);
     void (async () => {
       const restored = await api.tryRestoreSession();
       if (restored) {
@@ -152,6 +179,20 @@ export function App(): React.ReactElement {
       }
     })();
   }, [loadAccountData]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const sub = CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive && !cancelled) {
+        void drainNativeOutbox().catch(() => undefined);
+      }
+    });
+    return () => {
+      cancelled = true;
+      void sub.then((h) => h.remove()).catch(() => undefined);
+    };
+  }, [user]);
 
   const elapsedMs = getElapsedMs(timer, nowMs);
   const totalSeconds = Math.floor(elapsedMs / 1000);
@@ -173,12 +214,21 @@ export function App(): React.ReactElement {
       ? Math.min(100, (elapsedMs / (24 * 3600000)) * 100)
       : Math.min(100, (elapsedMs / maxPastLapMs) * 100);
 
-  // Android home-screen widget: mirror the timer, and open the urge surfer from its button.
+  // Android native store + widget: mirror the lap state and prefs, listen for native actions.
   useEffect(() => {
-    syncWidget(timer, maxPastLapMs);
-  }, [timer, maxPastLapMs]);
+    syncNativeState(timer, maxPastLapMs, userSettings);
+  }, [timer, maxPastLapMs, userSettings]);
 
-  useEffect(() => onWidgetAction(() => setUrgeModalOpen(true)), []);
+  useEffect(() => {
+    const offLegacy = onWidgetAction(() => setUrgeModalOpen(true));
+    const offNative = onNativeAction((action) => {
+      if (action === 'urge') setUrgeModalOpen(true);
+    });
+    return () => {
+      offLegacy();
+      offNative();
+    };
+  }, []);
 
   const handleCycleTheme = async (): Promise<void> => {
     const next = THEME_ORDER[(THEME_ORDER.indexOf(themeMode) + 1) % THEME_ORDER.length];
@@ -253,8 +303,23 @@ export function App(): React.ReactElement {
     setTimer(createIdleTimer());
     setLaps([]);
     setUsage(null);
+    setUserSettings(null);
     setSyncStatus('local');
     showToast('Signed out.');
+  };
+
+  const handleSaveSettings = async (patch: UserSettingsPatch): Promise<void> => {
+    if (!user) return;
+    setSettingsSaving(true);
+    try {
+      const updated = await api.updateSettings(patch);
+      setUserSettings(updated);
+      showToast('Settings saved.');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not save settings.');
+    } finally {
+      setSettingsSaving(false);
+    }
   };
 
   const handleStartLap = async (): Promise<void> => {
@@ -372,7 +437,15 @@ export function App(): React.ReactElement {
     setTimer((prev) => ({ ...prev, urges_defeated: nextCount }));
     showToast(`Urge surfed. That is ${nextCount} so far.`);
     if (user) {
-      const updated = await api.markUrgeDefeated();
+      const eventId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : undefined;
+      const updated = await api.markUrgeDefeated({
+        source: 'manual',
+        at_ms: Date.now(),
+        ...(eventId ? { client_event_id: eventId } : {}),
+      });
       setTimer(updated);
       writeUserCache(user.id, updated, laps);
     }
@@ -569,6 +642,8 @@ export function App(): React.ReactElement {
       </header>
 
       <main className="relative flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-28 md:pb-12">
+        <AppUpdateBanner status={versionStatus} />
+
         {wakingServer && (
           <div className="mb-6 border-l-4 border-lamp bg-surface rounded-r-2xl p-4 text-sm text-mute" role="status">
             <strong className="text-ink">Waking free backend server...</strong> First request after idle on Render Free takes ~30–60s; your timer keeps running locally.
@@ -612,6 +687,19 @@ export function App(): React.ReactElement {
               className={`tab ${activeTab === 'journal' ? 'is-active' : ''}`}
             >
               Journal
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'settings'}
+              onClick={() => setActiveTab('settings')}
+              className={`tab inline-flex items-center gap-1.5 ${activeTab === 'settings' ? 'is-active' : ''}`}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <span>Settings</span>
             </button>
           </div>
           <button
@@ -755,6 +843,19 @@ export function App(): React.ReactElement {
             onDeleteLap={handleDeleteLap}
           />
         )}
+
+        {activeTab === 'settings' && (
+          <SettingsView
+            isAuthenticated={Boolean(user)}
+            settings={userSettings}
+            themeMode={themeMode}
+            saving={settingsSaving}
+            onSaveSettings={handleSaveSettings}
+            onCycleTheme={handleCycleTheme}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenBackup={() => setBackupModalOpen(true)}
+          />
+        )}
       </main>
 
       <footer className="hidden sm:block border-t border-line py-6">
@@ -767,7 +868,7 @@ export function App(): React.ReactElement {
       </footer>
 
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-ground/95 backdrop-blur-lg border-t border-line pb-safe" aria-label="Sections">
-        <div className="grid grid-cols-3 h-16 max-w-lg mx-auto px-2">
+        <div className="grid grid-cols-4 h-16 max-w-lg mx-auto px-2">
           <button
             type="button"
             onClick={() => setActiveTab('stopwatch')}
@@ -788,6 +889,13 @@ export function App(): React.ReactElement {
             className={`navbtn ${activeTab === 'journal' ? 'is-active' : ''}`}
           >
             <span>Journal</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`navbtn ${activeTab === 'settings' ? 'is-active' : ''}`}
+          >
+            <span>Settings</span>
           </button>
         </div>
       </nav>

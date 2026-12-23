@@ -9,7 +9,19 @@ from app.config import Settings, get_settings
 from app.exceptions import register_exception_handlers
 from app.observability import RequestIdMiddleware, configure_logging, init_sentry
 from app.recovery import MaintenanceModeMiddleware
-from app.routers import ai_coach, analytics, auth, health, jobs, laps, timer, usage
+from app.routers import (
+    ai_coach,
+    analytics,
+    app_version,
+    auth,
+    health,
+    jobs,
+    laps,
+    timer,
+    urges,
+    usage,
+)
+from app.routers import settings as settings_router
 from app.security import SecurityHeadersMiddleware
 
 
@@ -50,6 +62,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ai_coach.router, prefix="/api/v1")
     app.include_router(usage.router, prefix="/api/v1")
     app.include_router(jobs.router, prefix="/api/v1")
+    app.include_router(settings_router.router, prefix="/api/v1")
+    app.include_router(urges.router, prefix="/api/v1")
+    app.include_router(app_version.router, prefix="/api/v1")
 
     return app
 

@@ -1,6 +1,61 @@
 export type ThemeMode = 'auto' | 'day' | 'night';
 export type DayPart = 'morning' | 'afternoon' | 'evening' | 'night';
-export type ActiveTab = 'stopwatch' | 'analytics' | 'journal';
+export type ActiveTab = 'stopwatch' | 'analytics' | 'journal' | 'settings';
+export type AutoRelapseMode = 'off' | 'ask' | 'auto';
+export type UrgeSource = 'manual' | 'widget' | 'blocker' | 'notification';
+export type UrgeOutcome = 'defeated' | 'gave_in' | 'dismissed';
+
+export interface UserPrefs {
+  tracked_packages: string[];
+  auto_relapse: AutoRelapseMode;
+  relapse_grace_minutes: number;
+  blocker_enabled: boolean;
+  blocked_packages: string[];
+  blocker_pause_seconds: number;
+  blocker_unlock_minutes: number;
+  notif_milestones: boolean;
+  notif_risk_windows: boolean;
+  notif_squad: boolean;
+  quiet_hours: [number, number];
+  lock_screen_timer: boolean;
+}
+
+export interface UserSettings extends UserPrefs {
+  timezone: string;
+  updated_at?: string | null;
+}
+
+export type UserSettingsPatch = Partial<UserSettings>;
+
+export interface UrgeEvent {
+  id: string;
+  at_ms: number;
+  source: UrgeSource;
+  outcome: UrgeOutcome;
+  package: string | null;
+  client_event_id: string | null;
+  created_at?: string;
+}
+
+export interface UrgeEventCreateInput {
+  at_ms: number;
+  source: UrgeSource;
+  outcome: UrgeOutcome;
+  package?: string | null;
+  client_event_id?: string | null;
+}
+
+export interface UrgeBatchResult {
+  inserted_count: number;
+  skipped_duplicates: number;
+  urges_defeated: number;
+}
+
+export interface AppVersionInfo {
+  latest_version_code: number;
+  min_supported_version_code: number;
+  download_url: string;
+}
 
 export interface UserProfile {
   id: string;
@@ -31,6 +86,7 @@ export interface TimerState {
 
 export interface LapRecord {
   id: string;
+  client_event_id?: string | null;
   duration_ms: number;
   hours_avoided: number;
   started_at_ms: number;
@@ -63,6 +119,7 @@ export interface CreateLapInput {
   relapse_duration: string;
   next_time_plan: string;
   auto_restart_next_lap: boolean;
+  client_event_id?: string | null;
 }
 
 export interface AiCoachResponse {

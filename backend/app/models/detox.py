@@ -1,4 +1,4 @@
-"""Core detox stopwatch, relapse lap, and AI coach report ORM models (L03, L08)."""
+"""Core detox stopwatch, relapse lap, urge event, and AI coach report ORM models (L03, L08, P0)."""
 
 from __future__ import annotations
 
@@ -65,6 +65,7 @@ class DetoxLap(Base):
         Index("ix_detox_laps_user_relapsed", "user_id", "relapsed_at_ms"),
         Index("ix_detox_laps_user_bucket", "user_id", "time_of_day_bucket"),
         UniqueConstraint("user_id", "relapsed_at_ms", name="uq_detox_laps_user_relapsed_ms"),
+        UniqueConstraint("user_id", "client_event_id", name="uq_detox_laps_user_client_event_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -74,6 +75,7 @@ class DetoxLap(Base):
         index=True,
         nullable=False,
     )
+    client_event_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     duration_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
     hours_avoided: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     started_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -88,6 +90,32 @@ class DetoxLap(Base):
     feeling_after_note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     relapse_duration: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     next_time_plan: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+
+
+class UrgeEvent(Base):
+    """Timestamped urge event supporting analytics, blocker telemetry, and idempotent sync (P0)."""
+
+    __tablename__ = "urge_events"
+    __table_args__ = (
+        Index("ix_urge_events_user_at_ms", "user_id", "at_ms"),
+        UniqueConstraint("client_event_id", name="uq_urge_events_client_event_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
+    outcome: Mapped[str] = mapped_column(String(20), nullable=False, default="defeated")
+    package: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    client_event_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
     )

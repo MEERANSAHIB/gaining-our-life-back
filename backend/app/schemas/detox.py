@@ -9,6 +9,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 TimeBucket = Literal["Morning", "Afternoon", "Evening", "Late Night"]
+UrgeSource = Literal["manual", "widget", "blocker", "notification"]
+UrgeOutcome = Literal["defeated", "gave_in", "dismissed"]
 
 
 class TimerStateOut(BaseModel):
@@ -18,6 +20,41 @@ class TimerStateOut(BaseModel):
     streak_initial_start_ms: int | None
     urges_defeated: int
     updated_at: datetime
+
+
+class UrgeDefeatedRequest(BaseModel):
+    source: UrgeSource = "manual"
+    at_ms: int | None = Field(default=None, gt=0)
+    client_event_id: uuid.UUID | None = None
+    package: str | None = Field(default=None, max_length=120)
+
+
+class UrgeEventCreateRequest(BaseModel):
+    at_ms: int = Field(gt=0)
+    source: UrgeSource = "manual"
+    outcome: UrgeOutcome = "defeated"
+    package: str | None = Field(default=None, max_length=120)
+    client_event_id: uuid.UUID | None = None
+
+
+class UrgeEventBatchRequest(BaseModel):
+    events: list[UrgeEventCreateRequest] = Field(min_length=1, max_length=100)
+
+
+class UrgeEventOut(BaseModel):
+    id: uuid.UUID
+    at_ms: int
+    source: str
+    outcome: str
+    package: str | None
+    client_event_id: uuid.UUID | None
+    created_at: datetime
+
+
+class UrgeBatchResultOut(BaseModel):
+    inserted_count: int
+    skipped_duplicates: int
+    urges_defeated: int
 
 
 class BackdateTimerRequest(BaseModel):
@@ -39,10 +76,12 @@ class LapCreateRequest(BaseModel):
     relapse_duration: str = Field(default="", max_length=20)
     next_time_plan: str = Field(default="", max_length=500)
     auto_restart_next_lap: bool = True
+    client_event_id: uuid.UUID | None = None
 
 
 class LapOut(BaseModel):
     id: uuid.UUID
+    client_event_id: uuid.UUID | None = None
     duration_ms: int
     hours_avoided: float
     started_at_ms: int

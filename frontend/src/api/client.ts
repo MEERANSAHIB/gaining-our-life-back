@@ -1,11 +1,18 @@
 import type {
   AiCoachResponse,
+  AppVersionInfo,
   AuthTokenResponse,
   CreateLapInput,
   LapRecord,
   TimerState,
+  UrgeBatchResult,
+  UrgeEvent,
+  UrgeEventCreateInput,
+  UrgeSource,
   UsageSummary,
   UserProfile,
+  UserSettings,
+  UserSettingsPatch,
 } from '../types/detox';
 
 const API_BASE = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
@@ -271,8 +278,46 @@ export const api = {
     });
   },
 
-  markUrgeDefeated(): Promise<TimerState> {
-    return request<TimerState>('/timer/urge-defeated', { method: 'POST' });
+  markUrgeDefeated(payload?: {
+    source?: UrgeSource;
+    at_ms?: number;
+    client_event_id?: string;
+    package?: string | null;
+  }): Promise<TimerState> {
+    return request<TimerState>('/timer/urge-defeated', {
+      method: 'POST',
+      body: payload ? JSON.stringify(payload) : undefined,
+    });
+  },
+
+  listUrges(params?: { from_ms?: number; to_ms?: number }): Promise<UrgeEvent[]> {
+    const q = new URLSearchParams();
+    if (params?.from_ms !== undefined) q.set('from_ms', String(params.from_ms));
+    if (params?.to_ms !== undefined) q.set('to_ms', String(params.to_ms));
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return request<UrgeEvent[]>(`/urges${suffix}`);
+  },
+
+  postUrgeBatch(events: UrgeEventCreateInput[]): Promise<UrgeBatchResult> {
+    return request<UrgeBatchResult>('/urges/batch', {
+      method: 'POST',
+      body: JSON.stringify({ events }),
+    });
+  },
+
+  getSettings(): Promise<UserSettings> {
+    return request<UserSettings>('/settings');
+  },
+
+  updateSettings(patch: UserSettingsPatch): Promise<UserSettings> {
+    return request<UserSettings>('/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  getAppVersion(): Promise<AppVersionInfo> {
+    return request<AppVersionInfo>('/app/version', {}, 0, false);
   },
 
   listLaps(): Promise<LapRecord[]> {

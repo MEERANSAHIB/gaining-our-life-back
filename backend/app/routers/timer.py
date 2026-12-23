@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.detox import DetoxTimer
 from app.models.user import User
-from app.schemas.detox import BackdateTimerRequest, TimerStateOut
+from app.schemas.detox import BackdateTimerRequest, TimerStateOut, UrgeDefeatedRequest
 from app.services import detox_service
 
 router = APIRouter(prefix="/timer", tags=["timer"])
@@ -61,7 +61,19 @@ async def backdate_timer(
 
 @router.post("/urge-defeated", response_model=TimerStateOut)
 async def urge_defeated(
+    body: UrgeDefeatedRequest | None = Body(default=None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TimerStateOut:
-    return timer_to_out(await detox_service.increment_urge_defeated(db, user.id))
+    if body is None:
+        return timer_to_out(await detox_service.increment_urge_defeated(db, user.id))
+    return timer_to_out(
+        await detox_service.increment_urge_defeated(
+            db,
+            user.id,
+            source=body.source,
+            at_ms=body.at_ms,
+            client_event_id=body.client_event_id,
+            package=body.package,
+        )
+    )

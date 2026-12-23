@@ -14,8 +14,9 @@ from app.dependencies import get_current_user
 from app.models.user import User
 from app.routers.laps import _lap_to_out
 from app.routers.timer import timer_to_out
+from app.routers.urges import _urge_to_out
 from app.schemas.detox import AnalyticsSummaryOut
-from app.services import detox_service
+from app.services import detox_service, settings_service
 
 router = APIRouter(tags=["analytics"])
 
@@ -57,6 +58,8 @@ async def export_json(
 ) -> JSONResponse:
     timer = await detox_service.get_or_create_timer(db, user.id)
     laps = await detox_service.list_laps(db, user.id)
+    urges = await detox_service.list_urge_events(db, user.id)
+    settings_user, settings_row = await settings_service.get_or_create_settings(db, user.id)
     payload = {
         "exportedAt": datetime.now(UTC).isoformat(),
         "currentStreakTimer": {
@@ -88,5 +91,9 @@ async def export_json(
         ],
         "timer": timer_to_out(timer).model_dump(mode="json"),
         "laps_v2": [_lap_to_out(lap).model_dump(mode="json") for lap in laps],
+        "urge_events": [_urge_to_out(ev).model_dump(mode="json") for ev in urges],
+        "settings": settings_service.to_settings_out(settings_user, settings_row).model_dump(
+            mode="json"
+        ),
     }
     return JSONResponse(content=payload)

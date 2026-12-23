@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -204,10 +205,15 @@ def test_helpers_neon_url_buckets_and_plans() -> None:
     assert connect_args["ssl"] == "require"
 
     assert get_plan_limits("pro").daily_messages == 500
-    assert infer_time_bucket(int(datetime(2026, 1, 1, 8, 0, tzinfo=UTC).timestamp() * 1000)) == "Morning"
-    assert infer_time_bucket(int(datetime(2026, 1, 1, 14, 0, tzinfo=UTC).timestamp() * 1000)) == "Afternoon"
-    assert infer_time_bucket(int(datetime(2026, 1, 1, 19, 0, tzinfo=UTC).timestamp() * 1000)) == "Evening"
-    assert infer_time_bucket(int(datetime(2026, 1, 1, 2, 0, tzinfo=UTC).timestamp() * 1000)) == "Late Night"
+    utc = ZoneInfo("UTC")
+    ist = ZoneInfo("Asia/Kolkata")
+    assert infer_time_bucket(int(datetime(2026, 1, 1, 8, 0, tzinfo=UTC).timestamp() * 1000), utc) == "Morning"
+    assert infer_time_bucket(int(datetime(2026, 1, 1, 14, 0, tzinfo=UTC).timestamp() * 1000), utc) == "Afternoon"
+    assert infer_time_bucket(int(datetime(2026, 1, 1, 19, 0, tzinfo=UTC).timestamp() * 1000), utc) == "Evening"
+    assert infer_time_bucket(int(datetime(2026, 1, 1, 2, 0, tzinfo=UTC).timestamp() * 1000), utc) == "Late Night"
+    # Default timezone is Asia/Kolkata: 15:30 UTC == 21:00 IST (Evening).
+    assert infer_time_bucket(int(datetime(2026, 1, 1, 15, 30, tzinfo=UTC).timestamp() * 1000)) == "Evening"
+    assert infer_time_bucket(int(datetime(2026, 1, 1, 15, 30, tzinfo=UTC).timestamp() * 1000), ist) == "Evening"
 
     redacted = redact_sensitive_fields(
         None,

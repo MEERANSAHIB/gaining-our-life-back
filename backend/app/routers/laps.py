@@ -27,6 +27,7 @@ router = APIRouter(tags=["laps"])
 def _lap_to_out(lap: DetoxLap) -> LapOut:
     return LapOut(
         id=lap.id,
+        client_event_id=lap.client_event_id,
         duration_ms=lap.duration_ms,
         hours_avoided=float(lap.hours_avoided),
         started_at_ms=lap.started_at_ms,

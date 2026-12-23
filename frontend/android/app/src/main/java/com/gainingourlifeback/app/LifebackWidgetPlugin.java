@@ -40,15 +40,14 @@ public class LifebackWidgetPlugin extends Plugin {
         long bestLapMs = readLong(call, "bestLapMs", 0L);
         long urgesDefeated = readLong(call, "urgesDefeated", 0L);
 
-        prefs(getContext())
-            .edit()
-            .putBoolean(LifebackWidgetProvider.KEY_HAS_DATA, true)
-            .putBoolean(LifebackWidgetProvider.KEY_RUNNING, isRunning)
-            .putLong(LifebackWidgetProvider.KEY_LAP_START, lapStartMs)
-            .putLong(LifebackWidgetProvider.KEY_ACCUMULATED, Math.max(0L, accumulatedMs))
-            .putLong(LifebackWidgetProvider.KEY_BEST, Math.max(0L, bestLapMs))
-            .putInt(LifebackWidgetProvider.KEY_URGES, (int) Math.max(0L, urgesDefeated))
-            .apply();
+        NativeStore.saveLap(
+            getContext(),
+            isRunning,
+            lapStartMs,
+            accumulatedMs,
+            bestLapMs,
+            (int) Math.max(0L, urgesDefeated)
+        );
 
         LifebackWidgetProvider.refreshAll(getContext());
         call.resolve();
@@ -56,7 +55,7 @@ public class LifebackWidgetPlugin extends Plugin {
 
     @PluginMethod
     public void clear(PluginCall call) {
-        prefs(getContext()).edit().clear().apply();
+        NativeStore.clearLap(getContext());
         LifebackWidgetProvider.refreshAll(getContext());
         call.resolve();
     }
@@ -81,6 +80,6 @@ public class LifebackWidgetPlugin extends Plugin {
     }
 
     static SharedPreferences prefs(Context context) {
-        return context.getSharedPreferences(LifebackWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+        return NativeStore.prefs(context);
     }
 }

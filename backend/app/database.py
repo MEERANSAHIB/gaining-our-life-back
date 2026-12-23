@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
@@ -108,6 +109,24 @@ async def get_db() -> AsyncIterator[AsyncSession]:
     factory = get_session_factory()
     async with factory() as session:
         try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+
+
+@asynccontextmanager
+async def system_session() -> AsyncIterator[AsyncSession]:
+    """Transaction-local system-task session setting `app.system_task = 'on'` (P0 §2.2b).
+
+    Only allow-listed background jobs and audited cross-user readers may import this helper.
+    """
+    factory = get_session_factory()
+    async with factory() as session:
+        try:
+            bind = session.get_bind()
+            if bind is not None and bind.dialect.name == "postgresql":
+                await session.execute(text("SELECT set_config('app.system_task', 'on', true)"))
             yield session
         except Exception:
             await session.rollback()
