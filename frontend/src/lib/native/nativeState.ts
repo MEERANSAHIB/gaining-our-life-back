@@ -29,13 +29,19 @@ export interface NativeOutboxItem {
   [key: string]: unknown;
 }
 
+export interface NativeActionEvent {
+  action: NativeAction;
+  package?: string;
+  relapsedAtMs?: number;
+}
+
 interface NativeStatePlugin {
   sync(payload: { lap: NativeLapSnapshot; prefs?: UserPrefs }): Promise<void>;
   clear(): Promise<void>;
   drainOutbox(): Promise<{ events: NativeOutboxItem[] }>;
   addListener(
     eventName: 'action',
-    listener: (event: { action: string }) => void,
+    listener: (event: NativeActionEvent) => void,
   ): Promise<PluginListenerHandle>;
 }
 
@@ -81,12 +87,12 @@ export async function drainNativeOutboxEvents(): Promise<NativeOutboxItem[]> {
   }
 }
 
-export function onNativeAction(handler: (action: NativeAction) => void): () => void {
+export function onNativeAction(handler: (event: NativeActionEvent) => void): () => void {
   if (!nativeStateAvailable()) return () => {};
   let handle: PluginListenerHandle | null = null;
   let cancelled = false;
-  void NativeState.addListener('action', ({ action }) => {
-    if (action) handler(action);
+  void NativeState.addListener('action', (event) => {
+    if (event?.action) handler(event);
   }).then((h) => {
     if (cancelled) void h.remove();
     else handle = h;

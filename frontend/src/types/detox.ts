@@ -57,6 +57,43 @@ export interface AppVersionInfo {
   download_url: string;
 }
 
+export type ScreenTimeRange = '7d' | '30d' | '90d';
+
+export interface ScreenTimeDayItem {
+  day: string;
+  package: string;
+  foreground_ms: number;
+  opens: number;
+}
+
+export interface ScreenTimeAppTotal {
+  package: string;
+  foreground_ms: number;
+  opens: number;
+}
+
+export interface ScreenTimeDayPoint {
+  day: string;
+  foreground_ms: number;
+  opens: number;
+}
+
+export interface ScreenTimeSummary {
+  range: ScreenTimeRange;
+  total_ms: number;
+  avg_daily_ms: number;
+  baseline_daily_ms: number | null;
+  tracked_days: number;
+  per_app: ScreenTimeAppTotal[];
+  series: ScreenTimeDayPoint[];
+}
+
+export interface RelapsePrefill {
+  platform?: string;
+  relapsedAtMs?: number;
+  source?: 'manual' | 'detected';
+}
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -120,6 +157,7 @@ export interface CreateLapInput {
   next_time_plan: string;
   auto_restart_next_lap: boolean;
   client_event_id?: string | null;
+  source?: 'manual' | 'detected';
 }
 
 export interface AiCoachResponse {

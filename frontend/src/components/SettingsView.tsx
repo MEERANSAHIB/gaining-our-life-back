@@ -1,5 +1,23 @@
 import React, { useEffect, useState } from 'react';
+import {
+  fetchInstalledApps,
+  screenTimeAvailable,
+  type InstalledAppInfo,
+} from '../lib/native/screenTime';
 import type { AutoRelapseMode, ThemeMode, UserSettings, UserSettingsPatch } from '../types/detox';
+
+const DEFAULT_TRACKED_OPTIONS: { pkg: string; label: string }[] = [
+  { pkg: 'com.instagram.android', label: 'Instagram' },
+  { pkg: 'com.google.android.youtube', label: 'YouTube' },
+  { pkg: 'com.facebook.katana', label: 'Facebook' },
+  { pkg: 'com.twitter.android', label: 'X' },
+  { pkg: 'com.snapchat.android', label: 'Snapchat' },
+  { pkg: 'com.reddit.frontpage', label: 'Reddit' },
+  { pkg: 'in.mohalla.sharechat', label: 'ShareChat' },
+  { pkg: 'in.mohalla.video', label: 'Moj' },
+  { pkg: 'com.instagram.barcelona', label: 'Threads' },
+  { pkg: 'com.whatsapp', label: 'WhatsApp' },
+];
 
 const COMMON_TIMEZONES = [
   'Asia/Kolkata',
@@ -62,6 +80,17 @@ export function SettingsView({
   const [lockScreenTimer, setLockScreenTimer] = useState<boolean>(
     settings?.lock_screen_timer ?? false,
   );
+  const [trackedPackages, setTrackedPackages] = useState<string[]>(
+    settings?.tracked_packages ?? DEFAULT_TRACKED_OPTIONS.slice(0, 9).map((o) => o.pkg),
+  );
+  const [installedApps, setInstalledApps] = useState<InstalledAppInfo[]>([]);
+
+  useEffect(() => {
+    if (!screenTimeAvailable()) return;
+    void fetchInstalledApps().then((apps) => {
+      if (apps.length > 0) setInstalledApps(apps);
+    });
+  }, []);
 
   useEffect(() => {
     if (!settings) return;
@@ -76,7 +105,14 @@ export function SettingsView({
     setQuietStart(settings.quiet_hours[0]);
     setQuietEnd(settings.quiet_hours[1]);
     setLockScreenTimer(settings.lock_screen_timer);
+    setTrackedPackages(settings.tracked_packages);
   }, [settings]);
+
+  const toggleTrackedPackage = (pkg: string): void => {
+    setTrackedPackages((prev) =>
+      prev.includes(pkg) ? prev.filter((item) => item !== pkg) : [...prev, pkg],
+    );
+  };
 
   const detectedTz =
     typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'Asia/Kolkata';
@@ -97,6 +133,7 @@ export function SettingsView({
       notif_squad: notifSquad,
       quiet_hours: [quietStart, quietEnd],
       lock_screen_timer: lockScreenTimer,
+      tracked_packages: trackedPackages,
     });
   };
 
@@ -205,11 +242,34 @@ export function SettingsView({
               />
             </div>
 
-            {settings && (
+            <div className="pt-2 space-y-2">
+              <div className="text-sm font-medium text-ink">Tracked apps</div>
+              <div className="flex flex-wrap gap-2">
+                {(installedApps.length > 0
+                  ? installedApps.map((app) => ({ pkg: app.package, label: app.label }))
+                  : DEFAULT_TRACKED_OPTIONS
+                ).map((opt) => {
+                  const active = trackedPackages.includes(opt.pkg);
+                  return (
+                    <button
+                      key={opt.pkg}
+                      type="button"
+                      onClick={() => toggleTrackedPackage(opt.pkg)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                        active
+                          ? 'border-lamp bg-surface text-ink'
+                          : 'border-line text-mute hover:border-faint'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
               <p className="text-xs text-faint">
-                Tracking {settings.tracked_packages.length} default social app packages on Android.
+                {trackedPackages.length} {trackedPackages.length === 1 ? 'app' : 'apps'} selected.
               </p>
-            )}
+            </div>
           </section>
 
           <section className="well p-5 sm:p-6 space-y-4">

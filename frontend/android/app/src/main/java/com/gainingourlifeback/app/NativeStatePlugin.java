@@ -52,6 +52,7 @@ public class NativeStatePlugin extends Plugin {
         }
 
         LifebackWidgetProvider.refreshAll(getContext());
+        LapNotificationHelper.refresh(getContext());
         call.resolve();
     }
 
@@ -59,6 +60,7 @@ public class NativeStatePlugin extends Plugin {
     public void clear(PluginCall call) {
         NativeStore.clearLap(getContext());
         LifebackWidgetProvider.refreshAll(getContext());
+        LapNotificationHelper.hide(getContext());
         call.resolve();
     }
 
@@ -86,6 +88,15 @@ public class NativeStatePlugin extends Plugin {
 
         JSObject data = new JSObject();
         data.put("action", action);
+        String pkg = intent.getStringExtra(ScreenTimeHelper.EXTRA_RELAPSE_PKG);
+        if (pkg != null && !pkg.isEmpty()) {
+            data.put("package", pkg);
+            intent.removeExtra(ScreenTimeHelper.EXTRA_RELAPSE_PKG);
+        }
+        if (intent.hasExtra(ScreenTimeHelper.EXTRA_RELAPSE_AT_MS)) {
+            data.put("relapsedAtMs", intent.getLongExtra(ScreenTimeHelper.EXTRA_RELAPSE_AT_MS, 0L));
+            intent.removeExtra(ScreenTimeHelper.EXTRA_RELAPSE_AT_MS);
+        }
         notifyListeners("action", data, true);
     }
 

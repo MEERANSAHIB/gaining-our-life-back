@@ -4,6 +4,9 @@ import type {
   AuthTokenResponse,
   CreateLapInput,
   LapRecord,
+  ScreenTimeDayItem,
+  ScreenTimeRange,
+  ScreenTimeSummary,
   TimerState,
   UrgeBatchResult,
   UrgeEvent,
@@ -318,6 +321,17 @@ export const api = {
 
   getAppVersion(): Promise<AppVersionInfo> {
     return request<AppVersionInfo>('/app/version', {}, 0, false);
+  },
+
+  putScreenTimeDaily(days: ScreenTimeDayItem[]): Promise<{ upserted_count: number }> {
+    return request<{ upserted_count: number }>('/screen-time/daily', {
+      method: 'PUT',
+      body: JSON.stringify({ days }),
+    });
+  },
+
+  getScreenTimeSummary(range: ScreenTimeRange = '7d'): Promise<ScreenTimeSummary> {
+    return request<ScreenTimeSummary>(`/screen-time/summary?range=${range}`);
   },
 
   listLaps(): Promise<LapRecord[]> {

@@ -19,14 +19,17 @@ import {
   getSampleLaps,
 } from './lib/constants';
 import { checkAppVersion, type VersionCheckStatus } from './lib/native/appVersion';
+import { refreshLapNotification } from './lib/native/lapNotification';
 import { drainNativeOutbox } from './lib/native/nativeOutbox';
 import { onNativeAction, syncNativeState } from './lib/native/nativeState';
+import { evaluateRelapseNow, fetchNativeDailyTotals, screenTimeAvailable } from './lib/native/screenTime';
 import { onNativeGoogleReturn } from './lib/nativeAuth';
 import { onWidgetAction } from './lib/nativeWidget';
 import type {
   ActiveTab,
   CreateLapInput,
   LapRecord,
+  RelapsePrefill,
   ThemeMode,
   TimerState,
   UsageSummary,
@@ -88,6 +91,7 @@ export function App(): React.ReactElement {
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [relapseModalOpen, setRelapseModalOpen] = useState(false);
+  const [relapsePrefill, setRelapsePrefill] = useState<RelapsePrefill | null>(null);
   const [urgeModalOpen, setUrgeModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [backdateOpen, setBackdateOpen] = useState(false);
@@ -160,6 +164,15 @@ export function App(): React.ReactElement {
         }
       }
       void drainNativeOutbox().catch(() => undefined);
+      if (screenTimeAvailable()) {
+        void (async () => {
+          const days = await fetchNativeDailyTotals();
+          if (days.length > 0) {
+            await api.putScreenTimeDaily(days.slice(0, 500)).catch(() => undefined);
+          }
+          await evaluateRelapseNow();
+        })();
+      }
       writeUserCache(profile.id, remoteTimer, remoteLaps);
       setSyncStatus('synced');
     } catch {
@@ -214,15 +227,25 @@ export function App(): React.ReactElement {
       ? Math.min(100, (elapsedMs / (24 * 3600000)) * 100)
       : Math.min(100, (elapsedMs / maxPastLapMs) * 100);
 
-  // Android native store + widget: mirror the lap state and prefs, listen for native actions.
+  // Android native store + widget + lock-screen timer: mirror lap state and prefs, handle actions.
   useEffect(() => {
     syncNativeState(timer, maxPastLapMs, userSettings);
+    void refreshLapNotification(Boolean(userSettings?.lock_screen_timer));
   }, [timer, maxPastLapMs, userSettings]);
 
   useEffect(() => {
     const offLegacy = onWidgetAction(() => setUrgeModalOpen(true));
-    const offNative = onNativeAction((action) => {
-      if (action === 'urge') setUrgeModalOpen(true);
+    const offNative = onNativeAction((event) => {
+      if (event.action === 'urge') {
+        setUrgeModalOpen(true);
+      } else if (event.action === 'relapse_check') {
+        setRelapsePrefill({
+          platform: event.package,
+          relapsedAtMs: event.relapsedAtMs,
+          source: 'detected',
+        });
+        setRelapseModalOpen(true);
+      }
     });
     return () => {
       offLegacy();
@@ -912,7 +935,11 @@ export function App(): React.ReactElement {
         capturedMs={elapsedMs}
         streakInitialStartMs={timer.streak_initial_start_ms}
         nextLapNumber={laps.length + 2}
-        onClose={() => setRelapseModalOpen(false)}
+        prefill={relapsePrefill}
+        onClose={() => {
+          setRelapseModalOpen(false);
+          setRelapsePrefill(null);
+        }}
         onSubmit={handleLogRelapse}
         onError={showToast}
       />

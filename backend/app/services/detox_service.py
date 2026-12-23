@@ -16,7 +16,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import AppError
-from app.models.detox import AiCoachReport, DetoxLap, DetoxTimer, UrgeEvent
+from app.models.detox import AiCoachReport, DetoxLap, DetoxTimer, ScreenTimeDaily, UrgeEvent
 from app.models.user import UserSettings
 from app.schemas.detox import (
     AnalyticsSummaryOut,
@@ -355,6 +355,7 @@ async def create_relapse_lap(
         feeling_after_note=payload.feeling_after_note.strip()[:500],
         relapse_duration=payload.relapse_duration.strip()[:20],
         next_time_plan=payload.next_time_plan.strip()[:500],
+        source=payload.source,
     )
     db.add(lap)
 
@@ -537,6 +538,7 @@ async def reset_account_data(db: AsyncSession, user_id: uuid.UUID) -> DetoxTimer
     """Two-tap clean slate reset for laps, urge events, settings, AI reports, and idle timer."""
     await db.execute(delete(DetoxLap).where(DetoxLap.user_id == user_id))
     await db.execute(delete(UrgeEvent).where(UrgeEvent.user_id == user_id))
+    await db.execute(delete(ScreenTimeDaily).where(ScreenTimeDaily.user_id == user_id))
     await db.execute(delete(AiCoachReport).where(AiCoachReport.user_id == user_id))
     await db.execute(delete(UserSettings).where(UserSettings.user_id == user_id))
     timer = await get_or_create_timer(db, user_id)

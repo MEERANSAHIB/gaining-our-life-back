@@ -16,7 +16,7 @@ from app.routers.laps import _lap_to_out
 from app.routers.timer import timer_to_out
 from app.routers.urges import _urge_to_out
 from app.schemas.detox import AnalyticsSummaryOut
-from app.services import detox_service, settings_service
+from app.services import detox_service, screen_time_service, settings_service
 
 router = APIRouter(tags=["analytics"])
 
@@ -59,6 +59,7 @@ async def export_json(
     timer = await detox_service.get_or_create_timer(db, user.id)
     laps = await detox_service.list_laps(db, user.id)
     urges = await detox_service.list_urge_events(db, user.id)
+    screen_time_rows = await screen_time_service.list_user_screen_time(db, user.id)
     settings_user, settings_row = await settings_service.get_or_create_settings(db, user.id)
     payload = {
         "exportedAt": datetime.now(UTC).isoformat(),
@@ -92,6 +93,15 @@ async def export_json(
         "timer": timer_to_out(timer).model_dump(mode="json"),
         "laps_v2": [_lap_to_out(lap).model_dump(mode="json") for lap in laps],
         "urge_events": [_urge_to_out(ev).model_dump(mode="json") for ev in urges],
+        "screen_time_daily": [
+            {
+                "day": row.day.isoformat(),
+                "package": row.package,
+                "foreground_ms": row.foreground_ms,
+                "opens": row.opens,
+            }
+            for row in screen_time_rows
+        ],
         "settings": settings_service.to_settings_out(settings_user, settings_row).model_dump(
             mode="json"
         ),

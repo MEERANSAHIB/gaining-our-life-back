@@ -67,6 +67,7 @@ public class LifebackWidgetProvider extends AppWidgetProvider {
         if (ids == null || ids.length == 0) return;
         for (int id : ids) render(context, manager, id);
         scheduleDayRollover(context);
+        LapNotificationHelper.refresh(context);
     }
 
     private static void render(Context context, AppWidgetManager manager, int appWidgetId) {

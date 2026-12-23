@@ -6,6 +6,7 @@ import {
   formatHoursLabel,
 } from '../lib/constants';
 import { SafeMarkdown } from '../lib/markdown';
+import { ScreenTimeCard } from './ScreenTimeCard';
 import type { AiCoachResponse, LapRecord, TimerState, UsageSummary } from '../types/detox';
 
 interface AnalyticsViewProps {
@@ -207,6 +208,8 @@ export function AnalyticsView({
           </div>
         </div>
       </section>
+
+      <ScreenTimeCard isAuthenticated={isAuthenticated} onOpenAuth={onOpenAuth} />
 
       <section className="rule-top pt-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">

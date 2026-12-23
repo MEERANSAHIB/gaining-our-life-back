@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import App from './App';
 import { api, getAccessToken, setAccessToken } from './api/client';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
+import { ScreenTimeCard } from './components/ScreenTimeCard';
 
 describe('LifeBack App', () => {
   beforeEach(() => {
@@ -90,5 +91,29 @@ describe('LifeBack App', () => {
       />,
     );
     expect(screen.getByText(/New app version available/i)).toBeInTheDocument();
+  });
+
+  it('renders ScreenTimeCard summary with baseline and per-app breakdown', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          range: '7d',
+          total_ms: 5_400_000,
+          avg_daily_ms: 2_700_000,
+          baseline_daily_ms: 3_600_000,
+          tracked_days: 2,
+          per_app: [{ package: 'com.instagram.android', foreground_ms: 5_400_000, opens: 4 }],
+          series: [
+            { day: '2026-12-22', foreground_ms: 3_600_000, opens: 2 },
+            { day: '2026-12-23', foreground_ms: 1_800_000, opens: 2 },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    render(<ScreenTimeCard isAuthenticated={true} onOpenAuth={() => undefined} />);
+    expect(await screen.findByText('Instagram')).toBeInTheDocument();
+    expect(screen.getByText(/1h\/day/)).toBeInTheDocument();
+    expect(screen.getByText(/45m\/day/)).toBeInTheDocument();
   });
 });

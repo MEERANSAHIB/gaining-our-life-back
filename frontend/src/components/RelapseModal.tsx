@@ -8,13 +8,14 @@ import {
   formatDateTimeReadable,
   getTimeOfDayBucket,
 } from '../lib/constants';
-import type { CreateLapInput } from '../types/detox';
+import type { CreateLapInput, RelapsePrefill } from '../types/detox';
 
 interface RelapseModalProps {
   open: boolean;
   capturedMs: number;
   streakInitialStartMs: number | null;
   nextLapNumber: number;
+  prefill?: RelapsePrefill | null;
   onClose: () => void;
   onSubmit: (payload: CreateLapInput) => Promise<void>;
   onError: (message: string) => void;
@@ -25,6 +26,7 @@ export function RelapseModal({
   capturedMs,
   streakInitialStartMs,
   nextLapNumber,
+  prefill,
   onClose,
   onSubmit,
   onError,
@@ -45,9 +47,22 @@ export function RelapseModal({
 
   useEffect(() => {
     if (open) {
-      setTimestampMs(Date.now());
-      setSelectedPlatform(null);
-      setCustomPlatform('');
+      setTimestampMs(prefill?.relapsedAtMs || Date.now());
+      if (prefill?.platform) {
+        const match = PLATFORM_OPTIONS.find(
+          (p) => p.toLowerCase() === prefill.platform?.toLowerCase(),
+        );
+        if (match) {
+          setSelectedPlatform(match);
+          setCustomPlatform('');
+        } else {
+          setSelectedPlatform('Other');
+          setCustomPlatform(prefill.platform);
+        }
+      } else {
+        setSelectedPlatform(null);
+        setCustomPlatform('');
+      }
       setSelectedTriggers([]);
       setWhatHappenedBefore('');
       setFeelingBefore(null);
@@ -58,7 +73,7 @@ export function RelapseModal({
       setNextTimePlan('');
       setAutoRestart(true);
     }
-  }, [open]);
+  }, [open, prefill]);
 
   if (!open) return null;
 
@@ -105,6 +120,7 @@ export function RelapseModal({
         relapse_duration: relapseDuration,
         next_time_plan: nextTimePlan.trim(),
         auto_restart_next_lap: autoRestart,
+        source: prefill?.source || 'manual',
       });
       onClose();
     } finally {

@@ -11,6 +11,8 @@ public class MainActivity extends BridgeActivity {
         // Local native plugins; must be registered before super.onCreate.
         registerPlugin(LifebackWidgetPlugin.class);
         registerPlugin(NativeStatePlugin.class);
+        registerPlugin(LapNotificationPlugin.class);
+        registerPlugin(ScreenTimePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

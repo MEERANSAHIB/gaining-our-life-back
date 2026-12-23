@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -90,6 +91,7 @@ class DetoxLap(Base):
     feeling_after_note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     relapse_duration: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     next_time_plan: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
     )
@@ -140,4 +142,31 @@ class AiCoachReport(Base):
     summary_md: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+
+
+class ScreenTimeDaily(Base):
+    """Aggregated daily foreground usage per tracked Android app package (F1, RLS owner policy)."""
+
+    __tablename__ = "screen_time_daily"
+    __table_args__ = (
+        CheckConstraint("foreground_ms >= 0", name="ck_screen_time_daily_fg_nonneg"),
+        CheckConstraint("opens >= 0", name="ck_screen_time_daily_opens_nonneg"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    package: Mapped[str] = mapped_column(String(120), primary_key=True)
+    foreground_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    opens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
     )

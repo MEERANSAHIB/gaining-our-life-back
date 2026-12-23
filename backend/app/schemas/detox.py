@@ -77,11 +77,13 @@ class LapCreateRequest(BaseModel):
     next_time_plan: str = Field(default="", max_length=500)
     auto_restart_next_lap: bool = True
     client_event_id: uuid.UUID | None = None
+    source: Literal["manual", "detected"] = "manual"
 
 
 class LapOut(BaseModel):
     id: uuid.UUID
     client_event_id: uuid.UUID | None = None
+    source: str = "manual"
     duration_ms: int
     hours_avoided: float
     started_at_ms: int
