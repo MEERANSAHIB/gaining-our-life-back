@@ -206,6 +206,9 @@ export async function flushTimerSync(
 ): Promise<{ pushed: number; pending: number; timer: TimerState | null }> {
   const queued = await listQueuedTimerEvents(userId);
   if (queued.length === 0) return { pushed: 0, pending: 0, timer: null };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { pushed: 0, pending: queued.length, timer: null };
+  }
 
   const batch = queued.slice(0, 200);
   try {

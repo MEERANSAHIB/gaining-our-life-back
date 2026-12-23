@@ -612,9 +612,14 @@ export const api = {
   },
 
   syncPush(timerEvents: SyncTimerEventPushItem[]): Promise<SyncPushResponse> {
-    return request<SyncPushResponse>('/sync/push', {
-      method: 'POST',
-      body: JSON.stringify({ timer_events: timerEvents }),
-    });
+    // Fail fast on network errors (attempt=2 skips retry backoff) so the IndexedDB outbox handles retries.
+    return request<SyncPushResponse>(
+      '/sync/push',
+      {
+        method: 'POST',
+        body: JSON.stringify({ timer_events: timerEvents }),
+      },
+      2,
+    );
   },
 };

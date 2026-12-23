@@ -371,6 +371,18 @@ async def create_relapse_lap(
     timer.current_lap_start_ms = now if payload.auto_restart_next_lap else None
     timer.accumulated_ms = 0
     timer.streak_initial_start_ms = now if payload.auto_restart_next_lap else None
+    if payload.auto_restart_next_lap:
+        # Keep the F8 timer event log aligned with relapse auto-restart so future sync folds stay accurate.
+        db.add(
+            TimerEvent(
+                id=uuid.uuid4(),
+                user_id=user_id,
+                kind="reset",
+                at_ms=now,
+                payload={"source": "relapse"},
+                device_id="server",
+            )
+        )
 
     await db.commit()
     await db.refresh(lap)
