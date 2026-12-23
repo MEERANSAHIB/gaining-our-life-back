@@ -1,0 +1,68 @@
+{
+  "vectors": [
+    {
+      "name": "empty_idle",
+      "events": [],
+      "expected": {
+        "is_running": false,
+        "current_lap_start_ms": null,
+        "accumulated_ms": 0,
+        "streak_initial_start_ms": null
+      }
+    },
+    {
+      "name": "start_pause_resume",
+      "events": [
+        { "id": "e1", "kind": "start", "at_ms": 1000 },
+        { "id": "e2", "kind": "pause", "at_ms": 6000 },
+        { "id": "e3", "kind": "start", "at_ms": 10000 }
+      ],
+      "expected": {
+        "is_running": true,
+        "current_lap_start_ms": 10000,
+        "accumulated_ms": 5000,
+        "streak_initial_start_ms": 1000
+      }
+    },
+    {
+      "name": "interleaved_reset_and_out_of_order",
+      "events": [
+        { "id": "e3", "kind": "reset", "at_ms": 20000 },
+        { "id": "e1", "kind": "start", "at_ms": 5000 },
+        { "id": "e2", "kind": "pause", "at_ms": 12000 }
+      ],
+      "expected": {
+        "is_running": true,
+        "current_lap_start_ms": 20000,
+        "accumulated_ms": 0,
+        "streak_initial_start_ms": 20000
+      }
+    },
+    {
+      "name": "backdate_with_payload",
+      "events": [
+        { "id": "e1", "kind": "start", "at_ms": 10000 },
+        { "id": "e2", "kind": "backdate", "at_ms": 15000, "payload": { "start_time_ms": 2000 } }
+      ],
+      "expected": {
+        "is_running": true,
+        "current_lap_start_ms": 2000,
+        "accumulated_ms": 0,
+        "streak_initial_start_ms": 2000
+      }
+    },
+    {
+      "name": "tie_break_by_id",
+      "events": [
+        { "id": "b", "kind": "pause", "at_ms": 5000 },
+        { "id": "a", "kind": "start", "at_ms": 5000 }
+      ],
+      "expected": {
+        "is_running": false,
+        "current_lap_start_ms": null,
+        "accumulated_ms": 0,
+        "streak_initial_start_ms": 5000
+      }
+    }
+  ]
+}

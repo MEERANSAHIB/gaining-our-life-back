@@ -19,12 +19,14 @@ from app.routers import (
     internal,
     jobs,
     journal,
+    keys,
     laps,
     push,
     risk,
     screen_time,
     share,
     squads,
+    sync,
     timer,
     urges,
     usage,
@@ -80,6 +82,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(journal.router, prefix="/api/v1")
     app.include_router(risk.router, prefix="/api/v1")
     app.include_router(coach.router, prefix="/api/v1")
+    app.include_router(keys.router, prefix="/api/v1")
+    app.include_router(sync.router, prefix="/api/v1")
     app.include_router(internal.router, prefix="/api/v1")
     app.include_router(app_version.router, prefix="/api/v1")
 
