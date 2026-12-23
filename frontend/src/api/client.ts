@@ -1,9 +1,18 @@
+import { createSseParser } from '../lib/sse';
 import type {
   AiCoachResponse,
   AppVersionInfo,
   AuthTokenResponse,
   CheerPreset,
+  CoachConversationDetail,
+  CoachConversationSummary,
+  CoachMemoryItem,
   CreateLapInput,
+  JournalEntry,
+  JournalInsightsResponse,
+  JournalKeyBundle,
+  JournalKeyPutInput,
+  JournalUpsertInput,
   LapRecord,
   ScreenTimeDayItem,
   ScreenTimeRange,
@@ -12,6 +21,8 @@ import type {
   SquadEventItem,
   SquadStatus,
   SquadSummary,
+  SyncPushResponse,
+  SyncTimerEventPushItem,
   TimerState,
   UrgeBatchResult,
   UrgeEvent,
@@ -458,5 +469,152 @@ export const api = {
 
   getUsageMe(): Promise<UsageSummary> {
     return request<UsageSummary>('/usage/me');
+  },
+
+  listJournalEntries(params?: { from?: string; to?: string }): Promise<JournalEntry[]> {
+    const q = new URLSearchParams();
+    if (params?.from) q.set('from', params.from);
+    if (params?.to) q.set('to', params.to);
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return request<JournalEntry[]>(`/journal${suffix}`);
+  },
+
+  upsertJournalEntry(day: string, payload: JournalUpsertInput): Promise<JournalEntry> {
+    return request<JournalEntry>(`/journal/${encodeURIComponent(day)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteJournalEntry(day: string): Promise<void> {
+    return request<void>(`/journal/${encodeURIComponent(day)}`, { method: 'DELETE' });
+  },
+
+  getJournalInsights(): Promise<JournalInsightsResponse> {
+    return request<JournalInsightsResponse>('/journal/insights');
+  },
+
+  async getJournalKey(): Promise<JournalKeyBundle | null> {
+    try {
+      return await request<JournalKeyBundle>('/keys/journal');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  putJournalKey(bundle: JournalKeyPutInput): Promise<JournalKeyBundle> {
+    return request<JournalKeyBundle>('/keys/journal', {
+      method: 'PUT',
+      body: JSON.stringify(bundle),
+    });
+  },
+
+  listCoachConversations(): Promise<CoachConversationSummary[]> {
+    return request<CoachConversationSummary[]>('/coach/conversations');
+  },
+
+  getCoachConversation(conversationId: string): Promise<CoachConversationDetail> {
+    return request<CoachConversationDetail>(`/coach/conversations/${encodeURIComponent(conversationId)}`);
+  },
+
+  deleteCoachConversation(conversationId: string): Promise<void> {
+    return request<void>(`/coach/conversations/${encodeURIComponent(conversationId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  listCoachMemories(): Promise<CoachMemoryItem[]> {
+    return request<CoachMemoryItem[]>('/coach/memories');
+  },
+
+  deleteCoachMemory(memoryId: string): Promise<void> {
+    return request<void>(`/coach/memories/${encodeURIComponent(memoryId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  clearCoachMemories(): Promise<void> {
+    return request<void>('/coach/memories', { method: 'DELETE' });
+  },
+
+  async streamCoachChat(
+    message: string,
+    conversationId: string | null,
+    handlers: {
+      onDelta: (text: string, convId: string) => void;
+      onDone: (meta: { conversation_id: string; crisis_flagged?: boolean; model?: string; cached?: boolean; memories_used?: number }) => void;
+    },
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const doFetch = async (token: string | null): Promise<Response> => {
+      const headers = new Headers({ 'Content-Type': 'application/json' });
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      return fetch(`${API_BASE}/coach/chat`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({ message, conversation_id: conversationId }),
+        signal,
+      });
+    };
+
+    let resp = await doFetch(getAccessToken());
+    if (resp.status === 401) {
+      const refreshed = await silentRefresh();
+      if (refreshed) resp = await doFetch(refreshed);
+    }
+    if (!resp.ok) {
+      let detail = `Coach request failed (${resp.status})`;
+      try {
+        const errJson = (await resp.json()) as { detail?: string };
+        if (errJson.detail) detail = errJson.detail;
+      } catch {
+        // ignore non-json error bodies
+      }
+      throw new ApiError(detail, resp.status);
+    }
+
+    const parser = createSseParser((ev) => {
+      try {
+        const parsed = JSON.parse(ev.data) as Record<string, unknown>;
+        if (ev.event === 'delta' && typeof parsed.text === 'string') {
+          handlers.onDelta(parsed.text, typeof parsed.conversation_id === 'string' ? parsed.conversation_id : '');
+        } else if (ev.event === 'done' && typeof parsed.conversation_id === 'string') {
+          handlers.onDone({
+            conversation_id: parsed.conversation_id,
+            crisis_flagged: Boolean(parsed.crisis_flagged),
+            model: typeof parsed.model === 'string' ? parsed.model : undefined,
+            cached: typeof parsed.cached === 'boolean' ? parsed.cached : undefined,
+            memories_used: typeof parsed.memories_used === 'number' ? parsed.memories_used : undefined,
+          });
+        }
+      } catch {
+        // ignore malformed chunk payloads
+      }
+    });
+
+    if (!resp.body) {
+      parser(await resp.text());
+      return;
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let done = false;
+    while (!done) {
+      const chunk = await reader.read();
+      done = chunk.done;
+      if (!done) parser(decoder.decode(chunk.value, { stream: true }));
+    }
+    const tail = decoder.decode();
+    if (tail) parser(tail);
+  },
+
+  syncPush(timerEvents: SyncTimerEventPushItem[]): Promise<SyncPushResponse> {
+    return request<SyncPushResponse>('/sync/push', {
+      method: 'POST',
+      body: JSON.stringify({ timer_events: timerEvents }),
+    });
   },
 };

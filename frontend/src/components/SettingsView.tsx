@@ -57,10 +57,14 @@ interface SettingsViewProps {
   settings: UserSettings | null;
   themeMode: ThemeMode;
   saving: boolean;
+  e2eeConfigured: boolean;
+  e2eeUnlocked: boolean;
   onSaveSettings: (patch: UserSettingsPatch) => Promise<void>;
   onCycleTheme: () => Promise<void>;
   onOpenAuth: () => void;
   onOpenBackup: () => void;
+  onOpenE2ee: () => void;
+  onLockE2ee: () => void;
 }
 
 export function SettingsView({
@@ -68,10 +72,14 @@ export function SettingsView({
   settings,
   themeMode,
   saving,
+  e2eeConfigured,
+  e2eeUnlocked,
   onSaveSettings,
   onCycleTheme,
   onOpenAuth,
   onOpenBackup,
+  onOpenE2ee,
+  onLockE2ee,
 }: SettingsViewProps): React.ReactElement {
   const [timezone, setTimezone] = useState(settings?.timezone || 'Asia/Kolkata');
   const [autoRelapse, setAutoRelapse] = useState<AutoRelapseMode>(settings?.auto_relapse || 'ask');
@@ -563,6 +571,38 @@ export function SettingsView({
                   ))}
                 </select>
               </div>
+            </div>
+          </section>
+
+          <section className="well p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold text-ink">Encrypted journal (E2EE)</h3>
+                <p className="text-xs text-mute mt-0.5">
+                  Encrypt private check-in notes in your browser before upload. Encrypted notes are
+                  never sent to the AI coach or sentiment analysis.
+                </p>
+              </div>
+              <span
+                className={`text-xs font-semibold px-2.5 py-1 rounded-full border shrink-0 ${
+                  e2eeUnlocked
+                    ? 'border-lamp text-lamp-text'
+                    : 'border-line text-mute'
+                }`}
+              >
+                {e2eeUnlocked ? 'Unlocked' : e2eeConfigured ? 'Locked' : 'Not set up'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {e2eeUnlocked ? (
+                <button type="button" onClick={onLockE2ee} className="btn btn-quiet btn-sm">
+                  Lock journal now
+                </button>
+              ) : (
+                <button type="button" onClick={onOpenE2ee} className="btn btn-quiet btn-sm">
+                  {e2eeConfigured ? 'Unlock journal' : 'Set up encryption'}
+                </button>
+              )}
             </div>
           </section>
 

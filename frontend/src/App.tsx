@@ -5,6 +5,9 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { AuthModal } from './components/AuthModal';
 import { BackupModal } from './components/BackupModal';
+import { CheckInSheet } from './components/CheckInSheet';
+import { CoachView } from './components/CoachView';
+import { E2eeModal } from './components/E2eeModal';
 import { JournalView } from './components/JournalView';
 import { LapAdjustSection } from './components/LapAdjustSection';
 import { RelapseModal } from './components/RelapseModal';
@@ -26,9 +29,18 @@ import { onNativeAction, syncNativeState } from './lib/native/nativeState';
 import { evaluateRelapseNow, fetchNativeDailyTotals, screenTimeAvailable } from './lib/native/screenTime';
 import { onNativeGoogleReturn } from './lib/nativeAuth';
 import { onWidgetAction } from './lib/nativeWidget';
+import {
+  applyQueuedEventsToTimer,
+  clearAllQueuedTimerEvents,
+  flushTimerSync,
+  listQueuedTimerEvents,
+  queueTimerEvent,
+} from './lib/offlineSync';
 import type {
   ActiveTab,
   CreateLapInput,
+  JournalEntry,
+  JournalKeyBundle,
   LapRecord,
   RelapsePrefill,
   ThemeMode,
@@ -85,10 +97,22 @@ export function App(): React.ReactElement {
   const [versionStatus, setVersionStatus] = useState<VersionCheckStatus>({ state: 'ok' });
   const [activeTab, setActiveTab] = useState<ActiveTab>('stopwatch');
   const [themeMode, setThemeMode] = useState<ThemeMode>('auto');
-  const [syncStatus, setSyncStatus] = useState<'local' | 'syncing' | 'synced'>('local');
+  const [syncStatus, setSyncStatus] = useState<'local' | 'syncing' | 'synced' | 'offline'>('local');
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [wakingServer, setWakingServer] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
+
+  const [e2eeBundle, setE2eeBundle] = useState<JournalKeyBundle | null>(null);
+  const [e2eeDek, setE2eeDek] = useState<CryptoKey | null>(null);
+  const [e2eeModalOpen, setE2eeModalOpen] = useState(false);
+  const [checkInOpen, setCheckInOpen] = useState(false);
+  const [checkInTarget, setCheckInTarget] = useState<JournalEntry | null>(null);
+  const [checkInDecryptedNote, setCheckInDecryptedNote] = useState<string | null>(null);
+  const [journalRefreshTick, setJournalRefreshTick] = useState(0);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [relapseModalOpen, setRelapseModalOpen] = useState(false);
@@ -137,20 +161,33 @@ export function App(): React.ReactElement {
 
   const loadAccountData = useCallback(async (profile: UserProfile) => {
     const cached = readUserCache(profile.id);
-    if (cached.timer) setTimer(cached.timer);
+    const queued = await listQueuedTimerEvents(profile.id);
+    setPendingSyncCount(queued.length);
+    if (cached.timer) {
+      setTimer(applyQueuedEventsToTimer(cached.timer, queued));
+    }
     if (cached.laps) setLaps(cached.laps);
 
-    setSyncStatus('syncing');
+    setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'syncing');
     try {
-      const [remoteTimer, remoteLaps, remoteUsage, remoteSettings] = await Promise.all([
+      if (queued.length > 0) {
+        const flushed = await flushTimerSync(profile.id, cached.timer?.urges_defeated ?? 0);
+        setPendingSyncCount(flushed.pending);
+      }
+      const [remoteTimer, remoteLaps, remoteUsage, remoteSettings, remoteKey] = await Promise.all([
         api.getTimer(),
         api.listLaps(),
         api.getUsageMe().catch(() => null),
         api.getSettings().catch(() => null),
+        api.getJournalKey().catch(() => null),
       ]);
-      setTimer(remoteTimer);
+      const remainingQueue = await listQueuedTimerEvents(profile.id);
+      setPendingSyncCount(remainingQueue.length);
+      const effectiveTimer = applyQueuedEventsToTimer(remoteTimer, remainingQueue);
+      setTimer(effectiveTimer);
       setLaps(remoteLaps);
       setUsage(remoteUsage);
+      setE2eeBundle(remoteKey);
       if (remoteSettings) {
         setUserSettings(remoteSettings);
         const browserTz =
@@ -174,10 +211,10 @@ export function App(): React.ReactElement {
           await evaluateRelapseNow();
         })();
       }
-      writeUserCache(profile.id, remoteTimer, remoteLaps);
-      setSyncStatus('synced');
+      writeUserCache(profile.id, effectiveTimer, remoteLaps);
+      setSyncStatus(remainingQueue.length > 0 ? 'offline' : 'synced');
     } catch {
-      setSyncStatus('local');
+      setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'local');
     }
   }, []);
 
@@ -195,18 +232,53 @@ export function App(): React.ReactElement {
   }, [loadAccountData]);
 
   useEffect(() => {
+    const handleOnline = (): void => {
+      setIsOnline(true);
+      if (!user) return;
+      void (async () => {
+        const res = await flushTimerSync(user.id, timer.urges_defeated);
+        setPendingSyncCount(res.pending);
+        if (res.timer) {
+          setTimer(res.timer);
+          writeUserCache(user.id, res.timer, laps);
+          setSyncStatus('synced');
+          showToast(`Synced ${res.pushed} offline timer change${res.pushed === 1 ? '' : 's'}.`);
+        }
+      })();
+    };
+    const handleOffline = (): void => {
+      setIsOnline(false);
+      if (user) setSyncStatus('offline');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [user, timer.urges_defeated, laps, showToast]);
+
+  useEffect(() => {
     if (!user) return;
     let cancelled = false;
     const sub = CapApp.addListener('appStateChange', ({ isActive }) => {
       if (isActive && !cancelled) {
         void drainNativeOutbox().catch(() => undefined);
+        void flushTimerSync(user.id, timer.urges_defeated).then((res) => {
+          if (cancelled) return;
+          setPendingSyncCount(res.pending);
+          if (res.timer) {
+            setTimer(res.timer);
+            setSyncStatus('synced');
+          }
+        });
       }
     });
     return () => {
       cancelled = true;
       void sub.then((h) => h.remove()).catch(() => undefined);
     };
-  }, [user]);
+  }, [user, timer.urges_defeated]);
 
   const elapsedMs = getElapsedMs(timer, nowMs);
   const totalSeconds = Math.floor(elapsedMs / 1000);
@@ -321,7 +393,10 @@ export function App(): React.ReactElement {
   };
 
   const handleLogout = async (): Promise<void> => {
-    if (user) clearUserCache(user.id);
+    if (user) {
+      clearUserCache(user.id);
+      await clearAllQueuedTimerEvents(user.id);
+    }
     await api.logout().catch(() => undefined);
     setAccessToken(null);
     setUser(null);
@@ -329,6 +404,9 @@ export function App(): React.ReactElement {
     setLaps([]);
     setUsage(null);
     setUserSettings(null);
+    setE2eeBundle(null);
+    setE2eeDek(null);
+    setPendingSyncCount(0);
     setSyncStatus('local');
     showToast('Signed out.');
   };
@@ -358,12 +436,16 @@ export function App(): React.ReactElement {
     setTimer(optimistic);
     showToast('Lap started. The timer is running.');
     if (user) {
-      try {
-        const updated = await api.startTimer();
-        setTimer(updated);
-        writeUserCache(user.id, updated, laps);
-      } catch (err) {
-        if (err instanceof ApiError) showToast(err.message);
+      writeUserCache(user.id, optimistic, laps);
+      await queueTimerEvent(user.id, 'start', undefined, now);
+      const res = await flushTimerSync(user.id, optimistic.urges_defeated);
+      setPendingSyncCount(res.pending);
+      if (res.timer) {
+        setTimer(res.timer);
+        writeUserCache(user.id, res.timer, laps);
+        setSyncStatus('synced');
+      } else {
+        setSyncStatus('offline');
       }
     }
   };
@@ -376,19 +458,28 @@ export function App(): React.ReactElement {
     }
     setResetConfirmPending(false);
     const now = Date.now();
-    setTimer((prev) => ({
-      ...prev,
+    const optimistic: TimerState = {
+      ...timer,
       is_running: true,
       current_lap_start_ms: now,
       accumulated_ms: 0,
       streak_initial_start_ms: now,
-    }));
+    };
+    setTimer(optimistic);
     setBackdateOpen(false);
     showToast('Lap discarded. Fresh lap started at 00:00:00.');
     if (user) {
-      const updated = await api.resetTimer();
-      setTimer(updated);
-      writeUserCache(user.id, updated, laps);
+      writeUserCache(user.id, optimistic, laps);
+      await queueTimerEvent(user.id, 'reset', undefined, now);
+      const res = await flushTimerSync(user.id, optimistic.urges_defeated);
+      setPendingSyncCount(res.pending);
+      if (res.timer) {
+        setTimer(res.timer);
+        writeUserCache(user.id, res.timer, laps);
+        setSyncStatus('synced');
+      } else {
+        setSyncStatus('offline');
+      }
     }
   };
 
@@ -402,19 +493,28 @@ export function App(): React.ReactElement {
       showToast('Start time must be in the past');
       return;
     }
-    setTimer((prev) => ({
-      ...prev,
+    const optimistic: TimerState = {
+      ...timer,
       is_running: true,
       current_lap_start_ms: chosenMs,
       accumulated_ms: 0,
       streak_initial_start_ms: chosenMs,
-    }));
+    };
+    setTimer(optimistic);
     setBackdateOpen(false);
     showToast('Start time updated');
     if (user) {
-      const updated = await api.backdateTimer(chosenMs);
-      setTimer(updated);
-      writeUserCache(user.id, updated, laps);
+      writeUserCache(user.id, optimistic, laps);
+      await queueTimerEvent(user.id, 'backdate', { start_time_ms: chosenMs }, Date.now());
+      const res = await flushTimerSync(user.id, optimistic.urges_defeated);
+      setPendingSyncCount(res.pending);
+      if (res.timer) {
+        setTimer(res.timer);
+        writeUserCache(user.id, res.timer, laps);
+        setSyncStatus('synced');
+      } else {
+        setSyncStatus('offline');
+      }
     }
   };
 
@@ -518,20 +618,28 @@ export function App(): React.ReactElement {
     const idle = createIdleTimer();
     setTimer(idle);
     setLaps([]);
+    setE2eeBundle(null);
+    setE2eeDek(null);
+    setPendingSyncCount(0);
     if (user) {
       const remoteIdle = await api.resetAllData();
       setTimer(remoteIdle);
       clearUserCache(user.id);
+      await clearAllQueuedTimerEvents(user.id);
     }
     showToast('All data reset to a clean slate.');
   };
 
   const cloudLabel = user
-    ? syncStatus === 'syncing'
-      ? 'Syncing...'
-      : syncStatus === 'synced'
-        ? 'Synced (Neon)'
-        : 'Cached locally'
+    ? !isOnline || syncStatus === 'offline'
+      ? pendingSyncCount > 0
+        ? `Offline · ${pendingSyncCount} pending`
+        : 'Offline (local)'
+      : syncStatus === 'syncing'
+        ? 'Syncing...'
+        : syncStatus === 'synced'
+          ? 'Synced (Neon)'
+          : 'Cached locally'
     : 'Guest / Local mode';
 
   return (
@@ -716,6 +824,15 @@ export function App(): React.ReactElement {
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === 'coach'}
+              onClick={() => setActiveTab('coach')}
+              className={`tab ${activeTab === 'coach' ? 'is-active' : ''}`}
+            >
+              Coach
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeTab === 'squad'}
               onClick={() => setActiveTab('squad')}
               className={`tab ${activeTab === 'squad' ? 'is-active' : ''}`}
@@ -839,6 +956,18 @@ export function App(): React.ReactElement {
                     I slipped. Save this lap and reflect
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCheckInTarget(null);
+                    setCheckInDecryptedNote(null);
+                    setCheckInOpen(true);
+                  }}
+                  className="btn btn-quiet btn-sm w-full"
+                >
+                  How are you today? Daily check-in
+                </button>
               </div>
             </div>
           </section>
@@ -874,7 +1003,28 @@ export function App(): React.ReactElement {
           <JournalView
             laps={laps}
             longestOverallMs={longestOverallMs}
+            isAuthenticated={Boolean(user)}
+            userId={user?.id ?? null}
+            e2eeConfigured={Boolean(e2eeBundle)}
+            e2eeDek={e2eeDek}
+            journalRefreshTick={journalRefreshTick}
             onDeleteLap={handleDeleteLap}
+            onOpenCheckIn={(entry, decrypted) => {
+              setCheckInTarget(entry ?? null);
+              setCheckInDecryptedNote(decrypted ?? null);
+              setCheckInOpen(true);
+            }}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenE2ee={() => setE2eeModalOpen(true)}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === 'coach' && (
+          <CoachView
+            isAuthenticated={Boolean(user)}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onToast={showToast}
           />
         )}
 
@@ -894,10 +1044,17 @@ export function App(): React.ReactElement {
             settings={userSettings}
             themeMode={themeMode}
             saving={settingsSaving}
+            e2eeConfigured={Boolean(e2eeBundle)}
+            e2eeUnlocked={Boolean(e2eeDek)}
             onSaveSettings={handleSaveSettings}
             onCycleTheme={handleCycleTheme}
             onOpenAuth={() => setAuthModalOpen(true)}
             onOpenBackup={() => setBackupModalOpen(true)}
+            onOpenE2ee={() => setE2eeModalOpen(true)}
+            onLockE2ee={() => {
+              setE2eeDek(null);
+              showToast('Journal locked.');
+            }}
           />
         )}
       </main>
@@ -912,7 +1069,7 @@ export function App(): React.ReactElement {
       </footer>
 
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-ground/95 backdrop-blur-lg border-t border-line pb-safe" aria-label="Sections">
-        <div className="grid grid-cols-5 h-16 max-w-lg mx-auto px-1">
+        <div className="grid grid-cols-6 h-16 max-w-lg mx-auto px-0.5">
           <button
             type="button"
             onClick={() => setActiveTab('stopwatch')}
@@ -933,6 +1090,13 @@ export function App(): React.ReactElement {
             className={`navbtn ${activeTab === 'journal' ? 'is-active' : ''}`}
           >
             <span>Journal</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('coach')}
+            className={`navbtn ${activeTab === 'coach' ? 'is-active' : ''}`}
+          >
+            <span>Coach</span>
           </button>
           <button
             type="button"
@@ -995,6 +1159,45 @@ export function App(): React.ReactElement {
         onResetAll={handleResetAll}
         onToast={showToast}
       />
+
+      <CheckInSheet
+        open={checkInOpen}
+        isAuthenticated={Boolean(user)}
+        userId={user?.id ?? null}
+        e2eeConfigured={Boolean(e2eeBundle)}
+        e2eeDek={e2eeDek}
+        initialEntry={checkInTarget}
+        initialDecryptedNote={checkInDecryptedNote}
+        onClose={() => {
+          setCheckInOpen(false);
+          setCheckInTarget(null);
+          setCheckInDecryptedNote(null);
+        }}
+        onSaved={() => {
+          setJournalRefreshTick((n) => n + 1);
+        }}
+        onOpenAuth={() => {
+          setCheckInOpen(false);
+          setAuthModalOpen(true);
+        }}
+        onOpenE2ee={() => setE2eeModalOpen(true)}
+        onToast={showToast}
+      />
+
+      {user && (
+        <E2eeModal
+          open={e2eeModalOpen}
+          userId={user.id}
+          existingBundle={e2eeBundle}
+          onClose={() => setE2eeModalOpen(false)}
+          onUnlocked={(dek, bundle) => {
+            setE2eeDek(dek);
+            setE2eeBundle(bundle);
+            setJournalRefreshTick((n) => n + 1);
+          }}
+          onToast={showToast}
+        />
+      )}
     </div>
   );
 }

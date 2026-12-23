@@ -1,25 +1,120 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ApiError, api } from '../api/client';
 import {
   MILESTONES,
   formatDateTimeReadable,
   formatDurationCompact,
 } from '../lib/constants';
-import type { LapRecord } from '../types/detox';
+import { decryptNote } from '../lib/e2ee';
+import type { JournalEntry, JournalInsightsResponse, LapRecord } from '../types/detox';
+
+const MOOD_EMOJIS: Record<number, string> = {
+  1: '😞',
+  2: '😕',
+  3: '😐',
+  4: '🙂',
+  5: '😄',
+};
 
 interface JournalViewProps {
   laps: LapRecord[];
   longestOverallMs: number;
+  isAuthenticated: boolean;
+  userId: string | null;
+  e2eeConfigured: boolean;
+  e2eeDek: CryptoKey | null;
+  journalRefreshTick: number;
   onDeleteLap: (lapId: string) => Promise<void>;
+  onOpenCheckIn: (entry?: JournalEntry | null, decryptedNote?: string | null) => void;
+  onOpenAuth: () => void;
+  onOpenE2ee: () => void;
+  onToast: (msg: string) => void;
 }
 
 export function JournalView({
   laps,
   longestOverallMs,
+  isAuthenticated,
+  userId,
+  e2eeConfigured,
+  e2eeDek,
+  journalRefreshTick,
   onDeleteLap,
+  onOpenCheckIn,
+  onOpenAuth,
+  onOpenE2ee,
+  onToast,
 }: JournalViewProps): React.ReactElement {
+  const [section, setSection] = useState<'laps' | 'checkins'>('laps');
   const [searchQuery, setSearchQuery] = useState('');
   const [bucketFilter, setBucketFilter] = useState('ALL');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [entries, setEntries] = useState<JournalEntry[]>([]);
+  const [insights, setInsights] = useState<JournalInsightsResponse | null>(null);
+  const [decryptedNotes, setDecryptedNotes] = useState<Record<string, string>>({});
+  const [confirmDeleteDay, setConfirmDeleteDay] = useState<string | null>(null);
+
+  const loadCheckIns = useCallback(async () => {
+    if (!isAuthenticated) {
+      setEntries([]);
+      setInsights(null);
+      setDecryptedNotes({});
+      return;
+    }
+    try {
+      const [list, ins] = await Promise.all([
+        api.listJournalEntries(),
+        api.getJournalInsights().catch(() => null),
+      ]);
+      setEntries(list);
+      setInsights(ins);
+    } catch {
+      // keep existing entries on transient error
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (section === 'checkins') void loadCheckIns();
+  }, [section, journalRefreshTick, loadCheckIns]);
+
+  useEffect(() => {
+    if (!e2eeDek || !userId || entries.length === 0) {
+      setDecryptedNotes({});
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const next: Record<string, string> = {};
+      for (const entry of entries) {
+        if (!entry.note_ciphertext) continue;
+        try {
+          next[entry.day] = await decryptNote(e2eeDek, userId, entry.day, entry.note_ciphertext);
+        } catch {
+          // leave unreadable entry locked
+        }
+      }
+      if (!cancelled) setDecryptedNotes(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [e2eeDek, userId, entries]);
+
+  const handleDeleteCheckIn = async (day: string): Promise<void> => {
+    if (confirmDeleteDay !== day) {
+      setConfirmDeleteDay(day);
+      window.setTimeout(() => setConfirmDeleteDay((cur) => (cur === day ? null : cur)), 3500);
+      return;
+    }
+    setConfirmDeleteDay(null);
+    try {
+      await api.deleteJournalEntry(day);
+      setEntries((prev) => prev.filter((e) => e.day !== day));
+      onToast('Check-in deleted.');
+    } catch (err) {
+      onToast(err instanceof ApiError ? err.message : 'Could not delete check-in.');
+    }
+  };
 
   const longestHours = longestOverallMs / 3600000;
   const query = searchQuery.trim().toLowerCase();
@@ -58,7 +153,189 @@ export function JournalView({
   };
 
   return (
-    <div className="space-y-14">
+    <div className="space-y-10">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2" role="tablist" aria-label="Journal sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'laps'}
+            onClick={() => setSection('laps')}
+            className={`px-4 py-2 rounded-full text-sm font-medium border transition ${
+              section === 'laps'
+                ? 'border-lamp bg-surface text-ink'
+                : 'border-line text-mute hover:border-faint'
+            }`}
+          >
+            Laps ({laps.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'checkins'}
+            onClick={() => setSection('checkins')}
+            className={`px-4 py-2 rounded-full text-sm font-medium border transition ${
+              section === 'checkins'
+                ? 'border-lamp bg-surface text-ink'
+                : 'border-line text-mute hover:border-faint'
+            }`}
+          >
+            Check-ins
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={onOpenE2ee}
+              className="btn btn-quiet btn-sm !text-xs"
+            >
+              {e2eeDek ? '🔓 Encrypted' : e2eeConfigured ? '🔒 Unlock notes' : 'Encrypt notes'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onOpenCheckIn(null, null)}
+            className="btn btn-lamp btn-sm"
+          >
+            Daily check-in
+          </button>
+        </div>
+      </div>
+
+      {section === 'checkins' ? (
+        <div className="space-y-8">
+          {!isAuthenticated ? (
+            <div className="well p-6 space-y-4 max-w-xl">
+              <h2 className="title !text-[1.6rem]">Daily check-ins</h2>
+              <p className="text-sm text-mute">
+                Sign in to save daily mood, energy, sleep, and private notes (with optional
+                end-to-end encryption).
+              </p>
+              <button type="button" onClick={onOpenAuth} className="btn btn-lamp btn-sm">
+                Sign in
+              </button>
+            </div>
+          ) : (
+            <>
+              <section className="well p-5 sm:p-6 space-y-3">
+                <h2 className="text-lg font-semibold text-ink">What predicts your good laps</h2>
+                {insights && insights.insights.length > 0 ? (
+                  <ul className="space-y-2 text-sm text-ink">
+                    {insights.insights.map((ins) => (
+                      <li key={ins.factor} className="flex items-start gap-2">
+                        <span className="dot bg-lamp mt-2 shrink-0" />
+                        <span>
+                          {ins.summary}{' '}
+                          <span className="text-faint text-xs tabular-nums">(ρ={ins.rho})</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-mute">
+                    {insights && insights.total_entries > 0
+                      ? `${insights.total_entries} check-in${insights.total_entries === 1 ? '' : 's'} logged so far. Patterns appear after 14+ overlapping days with a strong correlation.`
+                      : 'Log your first daily check-in to start tracking mood, energy, and sleep against your laps.'}
+                  </p>
+                )}
+              </section>
+
+              <section className="space-y-4">
+                {entries.length === 0 ? (
+                  <div className="py-4 max-w-[48ch]">
+                    <p className="font-semibold text-ink">No check-ins yet</p>
+                    <p className="text-mute text-sm mt-1">
+                      Tap &ldquo;Daily check-in&rdquo; above for a quick 20-second reflection.
+                    </p>
+                  </div>
+                ) : (
+                  entries.map((entry) => {
+                    const decrypted = decryptedNotes[entry.day];
+                    const hasCipher = Boolean(entry.note_ciphertext);
+                    const confirming = confirmDeleteDay === entry.day;
+                    return (
+                      <article key={entry.id} className="well p-5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-3">
+                            <span className="text-2xl" aria-hidden="true">
+                              {MOOD_EMOJIS[entry.mood] ?? '😐'}
+                            </span>
+                            <div>
+                              <h3 className="font-semibold text-ink">{entry.day}</h3>
+                              <p className="text-xs text-mute tabular-nums">
+                                Mood {entry.mood}/5
+                                {entry.energy !== null ? ` · Energy ${entry.energy}/5` : ''}
+                                {entry.sleep_hours !== null ? ` · ${entry.sleep_hours}h sleep` : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => onOpenCheckIn(entry, decrypted ?? null)}
+                              className="link-btn text-xs"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteCheckIn(entry.day)}
+                              className={`${confirming ? 'text-ember-text font-semibold underline text-xs' : 'link-btn text-xs'}`}
+                            >
+                              {confirming ? 'Tap again to delete' : 'Delete'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {entry.tags && entry.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {entry.tags.map((t) => (
+                              <span key={t} className="tag">
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {hasCipher ? (
+                          decrypted ? (
+                            <p className="text-sm text-ink border-l-2 border-lamp pl-3 whitespace-pre-wrap">
+                              {decrypted}
+                            </p>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={onOpenE2ee}
+                              className="text-xs text-tide-text underline"
+                            >
+                              🔒 Encrypted note — unlock journal to read
+                            </button>
+                          )
+                        ) : entry.note ? (
+                          <p className="text-sm text-mute border-l-2 border-line pl-3 whitespace-pre-wrap">
+                            {entry.note}
+                          </p>
+                        ) : null}
+
+                        {entry.sentiment !== null && (
+                          <p className="text-xs text-faint">
+                            Sentiment: {entry.sentiment > 0.2 ? 'Positive' : entry.sentiment < -0.2 ? 'Heavy' : 'Mixed'}
+                            {entry.emotions && entry.emotions.length > 0
+                              ? ` · ${entry.emotions.join(', ')}`
+                              : ''}
+                          </p>
+                        )}
+                      </article>
+                    );
+                  })
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      ) : (
+      <div className="space-y-14">
       <section>
         <h2 className="title">Milestones</h2>
         <p className="lede mt-2">Unlocked by your longest single lap.</p>
@@ -226,6 +503,8 @@ export function JournalView({
           )}
         </div>
       </section>
+      </div>
+      )}
     </div>
   );
 }

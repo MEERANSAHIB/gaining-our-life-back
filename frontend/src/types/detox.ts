@@ -1,6 +1,6 @@
 export type ThemeMode = 'auto' | 'day' | 'night';
 export type DayPart = 'morning' | 'afternoon' | 'evening' | 'night';
-export type ActiveTab = 'stopwatch' | 'analytics' | 'journal' | 'squad' | 'settings';
+export type ActiveTab = 'stopwatch' | 'analytics' | 'journal' | 'coach' | 'squad' | 'settings';
 export type AutoRelapseMode = 'off' | 'ask' | 'auto';
 export type UrgeSource = 'manual' | 'widget' | 'blocker' | 'notification';
 export type UrgeOutcome = 'defeated' | 'gave_in' | 'dismissed';
@@ -225,4 +225,105 @@ export interface UsageSummary {
   daily_token_limit: number;
   cached_hits_today: number;
   requests_per_min_limit: number;
+}
+
+export interface JournalEntry {
+  id: string;
+  day: string;
+  mood: number;
+  energy: number | null;
+  sleep_hours: number | null;
+  tags: string[];
+  note: string | null;
+  note_ciphertext: string | null;
+  sentiment: number | null;
+  emotions: string[] | null;
+  crisis_detected?: boolean;
+}
+
+export interface JournalUpsertInput {
+  mood: number;
+  energy: number | null;
+  sleep_hours: number | null;
+  tags: string[];
+  note: string | null;
+  note_ciphertext: string | null;
+}
+
+export interface JournalInsightItem {
+  factor: string;
+  rho: number;
+  n: number;
+  summary: string;
+}
+
+export interface JournalInsightsResponse {
+  total_entries: number;
+  insights: JournalInsightItem[];
+}
+
+export interface JournalKeyBundle {
+  wrapped_dek: string;
+  salt: string;
+  kdf: string;
+  kdf_params: { iterations?: number };
+  recovery_wrapped_dek: string;
+  check_blob: string;
+  rotated_at: string | null;
+}
+
+export interface JournalKeyPutInput {
+  wrapped_dek: string;
+  salt: string;
+  kdf: string;
+  kdf_params: { iterations: number };
+  recovery_wrapped_dek: string;
+  check_blob: string;
+}
+
+export interface CoachConversationSummary {
+  id: string;
+  title: string;
+  updated_at: string;
+}
+
+export interface CoachMessageItem {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  tokens: number;
+}
+
+export interface CoachConversationDetail {
+  id: string;
+  title: string;
+  messages: CoachMessageItem[];
+}
+
+export interface CoachMemoryItem {
+  id: string;
+  source_type: string;
+  source_id: string | null;
+  text: string;
+  created_at: string;
+}
+
+export interface SyncTimerEventPushItem {
+  id: string;
+  kind: 'start' | 'pause' | 'reset' | 'backdate';
+  at_ms: number;
+  payload?: { start_time_ms?: number };
+  device_id?: string;
+}
+
+export interface SyncPushResponse {
+  inserted_count: number;
+  skipped_duplicates: number;
+  timer: {
+    is_running: boolean;
+    current_lap_start_ms: number | null;
+    accumulated_ms: number;
+    streak_initial_start_ms: number | null;
+  };
+  server_time_ms: number;
 }
