@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 import httpx
+import jwt
 import structlog
 from fastapi import Response, status
 from sqlalchemy import select, update
@@ -18,6 +19,7 @@ from app.auth.security import (
     generate_refresh_token,
     hash_password,
     hash_refresh_token,
+    verify_app_handoff_code,
     verify_password,
 )
 from app.config import Settings
@@ -233,12 +235,8 @@ def build_google_authorize_url(settings: Settings) -> tuple[str, str]:
     return f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}", state
 
 
-async def handle_google_oauth_callback(
-    db: AsyncSession,
-    code: str,
-    response: Response,
-    settings: Settings,
-) -> tuple[User, str]:
+async def authenticate_google_user(db: AsyncSession, code: str, settings: Settings) -> User:
+    """Exchange a Google authorization code and find or create the matching user (committed)."""
     if not settings.google_client_id.strip() or not settings.google_client_secret.strip():
         raise AppError(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -301,6 +299,40 @@ async def handle_google_oauth_callback(
         if profile.get("picture"):
             user.avatar_url = str(profile["picture"])[:500]
 
+    await db.commit()
+    return user
+
+
+async def handle_google_oauth_callback(
+    db: AsyncSession,
+    code: str,
+    response: Response,
+    settings: Settings,
+) -> tuple[User, str]:
+    """Browser flow: sign the user in by setting session cookies on the redirect response."""
+    user = await authenticate_google_user(db, code, settings)
+    access_token = await _issue_session_tokens(db, user, response, settings)
+    return user, access_token
+
+
+async def exchange_app_handoff(
+    db: AsyncSession,
+    code: str,
+    verifier: str,
+    response: Response,
+    settings: Settings,
+) -> tuple[User, str]:
+    """Android flow: swap a PKCE-bound handoff code for a normal session in the app's WebView."""
+    try:
+        user_id = verify_app_handoff_code(code, verifier, settings)
+    except (jwt.PyJWTError, ValueError) as exc:
+        raise AppError(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google sign-in expired. Please try again.",
+        ) from exc
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if user is None:
+        raise AppError(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account not found.")
     access_token = await _issue_session_tokens(db, user, response, settings)
     return user, access_token
 

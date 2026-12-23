@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ApiError } from '../api/client';
+import { isNativeApp, startNativeGoogleSignIn } from '../lib/nativeAuth';
 
 interface AuthModalProps {
   open: boolean;
@@ -76,6 +77,14 @@ export function AuthModal({
         <div className="space-y-5">
           <a
             href="/api/v1/auth/google"
+            onClick={(e) => {
+              // Google blocks sign-in inside app WebViews: use a Chrome Custom Tab instead.
+              if (!isNativeApp()) return;
+              e.preventDefault();
+              void startNativeGoogleSignIn()
+                .then(onClose)
+                .catch(() => setErrorMsg('Could not open Google sign-in. Please try again.'));
+            }}
             className="btn btn-quiet w-full"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">

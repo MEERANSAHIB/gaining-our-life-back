@@ -15,6 +15,7 @@ import {
   getElapsedMs,
   getSampleLaps,
 } from './lib/constants';
+import { onNativeGoogleReturn } from './lib/nativeAuth';
 import { onWidgetAction, syncWidget } from './lib/nativeWidget';
 import type {
   ActiveTab,
@@ -194,6 +195,47 @@ export function App(): React.ReactElement {
     await loadAccountData(res.user);
     showToast(`Signed in as ${res.user.display_name}`);
   };
+
+  // Google sign-in that didn't complete: the backend redirects to /?auth_error=<reason> (website)
+  // or deep-links back with error=<reason> (Android app).
+  const googleErrorMessage = (reason: string): string =>
+    reason === 'google_cancelled'
+      ? 'Google sign-in was cancelled.'
+      : 'Google sign-in didn’t complete. Please try again.';
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reason = params.get('auth_error');
+    if (!reason) return;
+    showToast(googleErrorMessage(reason));
+    params.delete('auth_error');
+    const query = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(
+    () =>
+      onNativeGoogleReturn((result) => {
+        if (result.kind === 'error') {
+          showToast(googleErrorMessage(result.reason));
+          return;
+        }
+        void (async () => {
+          try {
+            const res = await api.googleAppExchange(result.code, result.verifier);
+            setUser(res.user);
+            setThemeMode(res.user.theme_mode);
+            await loadAccountData(res.user);
+            showToast(`Signed in as ${res.user.display_name}`);
+          } catch (err) {
+            showToast(err instanceof ApiError ? err.message : googleErrorMessage('google'));
+          }
+        })();
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [loadAccountData],
+  );
 
   const handleRegister = async (email: string, password: string, displayName: string): Promise<void> => {
     const res = await api.register(email, password, displayName);
